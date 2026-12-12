@@ -1,0 +1,162 @@
+{
+  "project": "NEXORA AI",
+  "manifest_version": 2,
+  "status": "cleaned source handoff; conditionally ready for local engineering; not production approved",
+  "source_snapshot": {
+    "input": "user-supplied nexora-ai.zip",
+    "audit_date": "2026-12-13",
+    "note": "Reviewed source handoff updated on 2026-12-13; not a verified current-main checkout. No Git metadata was present in the archive."
+  },
+  "platforms": {
+    "web": {
+      "status": "source-present",
+      "stack": "React, TypeScript, Vite, PWA",
+      "responsive_shell": "desktop sidebar and mobile bottom navigation; tablet and broad viewport QA pending",
+      "themes": [
+        "dark",
+        "light"
+      ],
+      "offline": "app-shell fallback only; API requests are not cached"
+    },
+    "windows_desktop": {
+      "status": "source-present; release and hardware acceptance pending",
+      "stack": "Electron + packaged FastAPI backend",
+      "targets": [
+        "Windows x64 NSIS installer",
+        "Windows x64 portable executable"
+      ]
+    },
+    "android": {
+      "status": "native source-present; clean build and physical-device acceptance pending",
+      "stack": "Kotlin, Jetpack Compose",
+      "min_sdk": 26,
+      "target_sdk": 36,
+      "themes": [
+        "system-following",
+        "manual dark",
+        "manual light"
+      ],
+      "release_status": "API 36 source migration applied; clean build, lint, signing and physical-device acceptance pending",
+      "ui_polish_changes_in_cleaned_copy": [
+        "persisted in-app theme selector (system/light/dark)",
+        "shared indigo/violet palette and consistent rounded shapes",
+        "fade/slide navigation transitions"
+      ],
+      "compile_sdk": 36,
+      "toolchain": {
+        "android_gradle_plugin": "8.11.1",
+        "gradle_wrapper": "8.13",
+        "kotlin_gradle_plugin": "2.2.20",
+        "compose_compiler_plugin": "2.2.20",
+        "jdk": 17
+      }
+    },
+    "ios_native": "not implemented",
+    "macos_desktop": "not configured",
+    "linux_desktop": "not configured"
+  },
+  "capabilities": {
+    "ai_chat": "Gemini-backed FastAPI chat and streaming; requires owner-managed API key, network and quota",
+    "conversations_memory_knowledge": "Backend and web source integrations present; semantic/vector recall quality and multi-user identity not established",
+    "voice": "Browser speech recognition/synthesis and Android speech adapters present; OS/browser support varies; wake-word is prototype-grade",
+    "tasks_proactive_automation": "Backend scheduling and approval foundations plus web/Android UI integrations present; end-to-end lifecycle and device validation pending",
+    "mobile_pairing": "Challenge-based pairing, scoped device credentials, revocation, Android discovery and pairing source present; physical Wi-Fi/TLS acceptance pending",
+    "multimodal": "Backend file processing and Android upload/analysis source present; file journey and device validation pending",
+    "windows_agent": "constrained allowlisted local agent with approval boundaries; not unrestricted computer control",
+    "browser_agent": "constrained HTTPS allowlisted prototype; not general-purpose browser automation",
+    "remote_screen_and_operations": "WebRTC receive-only viewing and consent/scope-gated remote-operation foundations; not unrestricted remote control or a production public gateway",
+    "third_party_integrations": "not implemented in inspected source; no OAuth routes, connector registry, or Gmail/Calendar provider adapters found"
+  },
+  "not_implemented_or_not_approved": [
+    "Third-party OAuth integrations and provider-specific Gmail/Calendar connectors",
+    "Full multi-user identity, account recovery and production RBAC",
+    "Unrestricted general computer control",
+    "Production internet-facing remote gateway and public remote access",
+    "Native iOS application",
+    "macOS and Linux desktop packaging",
+    "Production deployment, independent security certification and penetration testing",
+    "Android API 36 build/runtime validation, signing and physical-device acceptance"
+  ],
+  "archive_hygiene_findings": [
+    "Reviewed package excludes Android .gradle cache, machine-specific android-app/local.properties, duplicate release-staging tree, nested release ZIP, backend runtime log, placeholder cert/key files, Python bytecode/cache, local databases and generated build outputs."
+  ],
+  "verification": {
+    "python_compileall": "passed for backend, desktop-agent and browser-agent on 2026-12-13",
+    "complete_python_pytest": "not fully completed in this working pass; the current full-suite attempt timed out. Do not use prior-snapshot counts as current evidence.",
+    "original_archive_python_pytest": "345 passed, 1 failed, 1 skipped; the failure was the expected certificate-packaging hygiene test",
+    "frontend_production_build": "not run; frontend dependencies are not installed in the environment",
+    "android_gradle_build": "not run; Gradle 8.13 distribution could not be downloaded because services.gradle.org DNS was unavailable; Android SDK Platform 36 also not verified",
+    "windows_installer_build": "not run; requires Windows host/runner",
+    "live_gemini_and_oauth": "live Gemini blocked pending owner-managed GEMINI_API_KEY; Gmail/Calendar OAuth provider implementation not present",
+    "physical_device_tests": "not run; no physical Android/Windows devices available",
+    "release_artifacts": "no APK/AAB/EXE/MSI binaries included in the supplied ZIP; manifests/checksums refer to absent artifact paths",
+    "github_ci": "not verified for the exact supplied ZIP snapshot",
+    "android_ui_polish": "NexoraThemeMode helper Kotlin syntax compile passed; full Compose/Gradle build not run because Android SDK/Gradle distribution unavailable",
+    "android_tls_pin_origin_isolation": "source fix and regression test added; Android Gradle test not run because Android SDK/Gradle distribution is unavailable",
+    "production_readiness": "conditionally ready for local engineering handoff; not production ready",
+    "python_compileall_current_pass": "passed for backend, desktop-agent and browser-agent",
+    "selected_python_regression_tests_current_pass": "132 passed, 1 skipped across 12 targeted modules on 2026-12-13",
+    "complete_python_pytest_current_attempt": "347 tests collected; full-suite run exceeded 120-second execution limit; no complete-suite result claimed",
+    "android_api_36_migration": "source configuration updated to AGP 8.11.1 / Gradle 8.13 / Kotlin 2.2.20 / compileSdk 36 / targetSdk 36; Gradle distribution download blocked by offline DNS, so build and tests not run",
+    "android_unit_tests": "not run; Gradle distribution unavailable",
+    "android_edge_to_edge": "source migration applied; Android 15/16 emulator and physical-device behavior not verified",
+    "complete_python_pytest_previous_snapshot": "346 passed, 0 failed, 1 skipped on an earlier cleaned source snapshot; historical only, not the current modified tree",
+    "android_api_36_source_configuration_check": "8 static source assertions passed: compileSdk/targetSdk, AGP, Gradle, Kotlin/Compose plugin, edge-to-edge and system bar icon contrast",
+    "backend_import_smoke_test": "passed; app title NEXORA AI API, version 1.4.2",
+    "frontend_build_lint_typecheck": "not verified; npm install did not complete within execution window",
+    "android_build_and_device_acceptance": "not run; Android SDK Platform 36 not configured in audit environment",
+    "current_audit": {
+      "date": "2026-12-13",
+      "report": "docs/release/FINAL_ENGINEERING_COMPLETION_REPORT_2026-12-13.md",
+      "python_compileall": "passed for backend, desktop-agent, browser-agent",
+      "backend_import_smoke_test": "passed (NEXORA AI API 1.4.2)",
+      "targeted_python_tests": "132 passed, 1 skipped across 12 modules",
+      "full_python_suite": "347 collected; execution exceeded 120-second limit; not fully verified",
+      "frontend_build": "not verified; npm install timed out",
+      "android_build": "not run; Android SDK Platform 36 unavailable",
+      "windows_build": "not run; Windows host unavailable",
+      "gemini_live": "blocked pending owner-managed GEMINI_API_KEY",
+      "gmail_calendar_oauth": "not implemented in inspected source",
+      "physical_device_pairing": "not tested",
+      "github_remote_commit": "not verified from archive; no Git metadata",
+      "release_status": "conditionally ready for local engineering handoff; not production ready"
+    }
+  },
+  "release_gates": [
+    "Implement and verify Gmail/Calendar OAuth provider adapters if these integrations remain in product scope.",
+    "Run the full backend test suite in an environment with an adequate timeout.",
+    "Install frontend dependencies and run TypeScript build, Vite production build and lint.",
+    "Build Android with Android SDK Platform 36, run unit tests, provision owner-controlled signing credentials, and verify signed APK/AAB.",
+    "Build Windows installer/portable artifacts on a Windows host and verify packaging security.",
+    "Run live Gemini tests with an owner-managed server-side API key.",
+    "Perform physical Windows/Android acceptance and secure LAN pairing tests.",
+    "Verify the actual GitHub remote commit and package path using authenticated repository access.",
+    "Complete deployment, backup, monitoring and independent security review before public production release."
+  ],
+  "security_fixes": [
+    "Android TLS certificate pins are scoped to exact server origin (scheme, host, effective port); regression test added, Gradle execution pending."
+  ],
+  "current_audit": {
+    "date": "2026-12-12",
+    "report": "docs/release/FINAL_SOURCE_AUDIT_2026-12-12.md",
+    "input_archive_integrity": "passed; 437 entries; no corrupt members",
+    "selected_python_regression_tests": "63 passed across six targeted modules in 3.61s",
+    "python_compileall": "passed for backend, desktop-agent, browser-agent",
+    "full_python_suite": "not verified; interrupted by runtime limit",
+    "frontend_build_lint_typecheck": "not run; dependencies unavailable in audit environment",
+    "android_build_and_device_acceptance": "not run; Android SDK Platform 36 unavailable",
+    "windows_installer_and_device_acceptance": "not run; Windows host unavailable",
+    "live_gemini": "blocked pending owner-managed GEMINI_API_KEY",
+    "gmail_calendar_oauth": "not implemented in inspected source; no provider adapters or connector registry found",
+    "physical_device_pairing": "not tested",
+    "github_remote_commit": "blocked; archive has no Git metadata",
+    "production_release": "not approved"
+  },
+  "release_package": {
+    "filename": "NEXORA-AI-FINAL-ENGINEERING-REVIEW-2026-12-13.zip",
+    "archive_entries": 415,
+    "uncompressed_bytes": 5704283,
+    "zip_integrity": "passed",
+    "sha256_sidecar": "NEXORA-AI-FINAL-ENGINEERING-REVIEW-2026-12-13.zip.sha256"
+  }
+}

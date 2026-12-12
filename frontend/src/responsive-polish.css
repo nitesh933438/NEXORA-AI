@@ -1,0 +1,171 @@
+/* NEXORA AI — Phase 56 responsive and interaction polish.
+   Additive overrides: preserve existing component behavior and breakpoints. */
+
+:root {
+  color-scheme: dark;
+  --nexora-content-gutter: clamp(16px, 3.2vw, 42px);
+  --nexora-control-height: 42px;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, input, select, textarea {
+  min-width: 0;
+}
+
+button, [role="button"], a {
+  touch-action: manipulation;
+}
+
+:where(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-hover, #9b8cff);
+  outline-offset: 3px;
+}
+
+.content {
+  width: min(100%, 1380px);
+  padding-inline: var(--nexora-content-gutter);
+}
+
+.topbar {
+  min-width: 0;
+  gap: 12px;
+}
+
+.top-left, .top-actions {
+  min-width: 0;
+}
+
+.breadcrumb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-card, .status-card, .task-kpi-card, .automation-job-card,
+.feature-panel, .chat-panel, .history-sidebar {
+  min-width: 0;
+  transition: border-color .2s ease, background-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+.module-card:active, .primary-button:active, .action-btn-sm:active {
+  transform: translateY(1px) scale(.99);
+}
+
+.module-card:hover, .status-card:hover {
+  box-shadow: 0 10px 28px rgba(3, 8, 22, .16);
+}
+
+:where(input, select, textarea, .primary-button, .action-btn-sm) {
+  min-height: var(--nexora-control-height);
+}
+
+:where(input, textarea, select) {
+  max-width: 100%;
+}
+
+:where(p, h1, h2, h3, strong, small, label, span) {
+  overflow-wrap: anywhere;
+}
+
+img, video, canvas, svg {
+  max-width: 100%;
+}
+
+.automation-jobs-grid,
+.module-grid,
+.status-grid,
+.dev-metric-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+}
+
+.automation-table-container,
+.automation-data-table,
+.dev-log-viewer {
+  max-width: 100%;
+}
+
+@media (min-width: 1001px) and (max-width: 1280px) {
+  .sidebar { width: 232px; }
+  .content { padding-top: 30px; }
+  .hero-card { padding-inline: clamp(24px, 3vw, 40px); }
+  .orb-area { right: 5%; transform: scale(.88); transform-origin: center right; }
+}
+
+@media (max-width: 1000px) {
+  .content { padding-top: 26px; }
+  .topbar { min-height: 64px; height: auto; padding-block: 10px; }
+  .top-actions { gap: 10px; }
+  .chat-workspace { min-width: 0; }
+  .chat-workspace .chat-panel { min-width: 0; }
+  .automation-jobs-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+}
+
+@media (max-width: 700px) {
+  .content {
+    width: 100%;
+    padding: 22px 15px calc(26px + env(safe-area-inset-bottom));
+  }
+  .topbar {
+    min-height: 60px;
+    padding-inline: 12px;
+    flex-wrap: nowrap;
+  }
+  .top-left { gap: 8px; flex: 1 1 auto; }
+  .top-actions { gap: 7px; flex: 0 0 auto; }
+  .breadcrumb { max-width: 42vw; font-size: 11px; }
+  .agent-top-pill { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .welcome-row, .section-heading { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .welcome-row > *, .section-heading > * { min-width: 0; }
+  .hero-card { min-height: 250px; margin-block: 18px 26px; }
+  .hero-content { max-width: 100%; }
+  .hero-content h2 { font-size: clamp(27px, 8vw, 34px); }
+  .module-grid, .status-grid, .dev-metric-grid,
+  .automation-jobs-grid, .task-board-grid { grid-template-columns: minmax(0, 1fr); }
+  .chat-workspace .chat-panel { height: min(66dvh, 620px); min-height: 420px; }
+  .chat-bubble { max-width: 94%; }
+  .automation-table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .automation-data-table { min-width: 620px; }
+  .dev-nav-tabs { overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+  .dev-tab-item { flex: 0 0 auto; }
+  .mobile-bottom-nav { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+}
+
+@media (max-width: 420px) {
+  .content { padding-inline: 12px; }
+  .topbar { padding-inline: 9px; }
+  .breadcrumb { max-width: 36vw; }
+  .agent-top-pill { max-width: 88px; font-size: 9px; }
+  .welcome-row h1, .module-page h1 { font-size: clamp(22px, 7vw, 26px); }
+  .hero-card { padding: 24px 18px; }
+  .chat-workspace .chat-panel { min-height: 380px; padding: 11px; }
+  .task-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mobile-bottom-nav-item { font-size: 8px; }
+}
+
+/* Calm, premium motion that never overrides the user's reduced-motion setting. */
+@media (prefers-reduced-motion: no-preference) {
+  .orb-ring { animation: nexora-orbit 28s linear infinite; }
+  .ring-two { animation-direction: reverse; animation-duration: 38s; }
+  .orb { animation: nexora-breathe 5s ease-in-out infinite; }
+  @keyframes nexora-orbit { to { transform: rotate(360deg); } }
+  @keyframes nexora-breathe {
+    0%, 100% { box-shadow: 0 0 48px rgba(112, 96, 233, .24); }
+    50% { box-shadow: 0 0 76px rgba(112, 96, 233, .42); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

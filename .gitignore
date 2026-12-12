@@ -1,0 +1,90 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+*.db
+*.sqlite3
+NEXORA-BACKUP-*/
+NEXORA-SHARE/
+# Secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+# Python
+.venv/
+__pycache__/
+*.pyc
+# Node
+node_modules/
+dist/
+# Databases and local data
+*.db
+*.sqlite
+*.sqlite3
+# Local files
+.DS_Store
+Thumbs.db
+*.env
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+backups/
+NEXORA-PHASE8-SOURCE.zip
+# SQLite runtime files
+*.db-shm
+*.db-wal
+*.shm
+*.wal
+# Local application state
+frontend/.nexora-store.json
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+# Local databases and user data
+*.db
+*.sqlite
+*.sqlite3
+# Backups and runtime data
+backups/
+**/backups/
+__pycache__/
+*.pyc
+# Dependencies and generated files
+node_modules/
+dist/
+build/
+.venv/
+venv/
+# Release signing keystores and private credentials (NEVER COMMIT)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+**/keystore.properties
+android-app/local.properties
+
+
+# Local build caches and runtime diagnostics
+**/.gradle/
+**/logs/
+*.log
+# Generated duplicate/staging source archives
+release-staging/
+NEXORA-AI-RELEASE.zip

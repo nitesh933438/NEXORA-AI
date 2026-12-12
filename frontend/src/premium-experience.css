@@ -1,0 +1,138 @@
+/* NEXORA AI — restrained cross-screen motion and interaction finish.
+   This layer decorates existing components; it does not change business logic. */
+
+:root {
+  --nx-motion-ease: cubic-bezier(0.2, 0.72, 0.24, 1);
+  --nx-motion-fast: 160ms;
+  --nx-motion-normal: 240ms;
+  --nx-motion-enter: 340ms;
+  --nx-focus-ring: 0 0 0 3px rgba(139, 124, 255, 0.22);
+  --nx-elevated-shadow: 0 16px 38px rgba(1, 7, 20, 0.28);
+}
+
+@keyframes nx-screen-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nx-card-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nx-message-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Consistent entrance for routed workspaces without replaying the whole shell. */
+.module-page {
+  animation: nx-screen-enter var(--nx-motion-enter) var(--nx-motion-ease) both;
+}
+
+.module-grid > .module-card,
+.status-grid > .status-card,
+.automation-jobs-grid > .automation-job-card,
+.task-board-grid > *,
+.dev-metric-grid > * {
+  animation: nx-card-enter 380ms var(--nx-motion-ease) both;
+}
+
+.module-grid > :nth-child(2),
+.status-grid > :nth-child(2),
+.automation-jobs-grid > :nth-child(2) { animation-delay: 35ms; }
+.module-grid > :nth-child(3),
+.status-grid > :nth-child(3),
+.automation-jobs-grid > :nth-child(3) { animation-delay: 70ms; }
+.module-grid > :nth-child(4),
+.status-grid > :nth-child(4),
+.automation-jobs-grid > :nth-child(4) { animation-delay: 105ms; }
+
+/* Tactile feedback and predictable focus treatment for existing controls. */
+.primary-button,
+.action-btn-sm,
+.icon-button,
+.menu-button,
+.nav-item,
+.module-card,
+.status-card,
+.feature-panel,
+.chat-panel,
+input,
+select,
+textarea {
+  transition:
+    color var(--nx-motion-fast) var(--nx-motion-ease),
+    background-color var(--nx-motion-fast) var(--nx-motion-ease),
+    border-color var(--nx-motion-fast) var(--nx-motion-ease),
+    box-shadow var(--nx-motion-normal) var(--nx-motion-ease),
+    transform var(--nx-motion-fast) var(--nx-motion-ease);
+}
+
+.primary-button:not(:disabled):hover,
+.action-btn-sm:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 22px rgba(91, 82, 205, 0.24);
+  filter: brightness(1.06);
+}
+
+.primary-button:not(:disabled):active,
+.action-btn-sm:not(:disabled):active {
+  transform: translateY(0) scale(0.985);
+  filter: brightness(0.98);
+}
+
+.module-card:hover,
+.status-card:hover {
+  border-color: color-mix(in srgb, var(--accent-primary, #7c6ef0) 52%, var(--border, #263857));
+  box-shadow: var(--nx-elevated-shadow);
+}
+
+:where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-hover, #9b8cff);
+  outline-offset: 3px;
+  box-shadow: var(--nx-focus-ring);
+}
+
+.topbar,
+.mobile-bottom-nav {
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+
+.chat-bubble,
+.message-bubble,
+.runtime-notice,
+.toast-notice {
+  animation: nx-message-enter 220ms var(--nx-motion-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .module-page,
+  .module-grid > .module-card,
+  .status-grid > .status-card,
+  .automation-jobs-grid > .automation-job-card,
+  .task-board-grid > *,
+  .dev-metric-grid > *,
+  .chat-bubble,
+  .message-bubble,
+  .runtime-notice,
+  .toast-notice {
+    animation: none !important;
+  }
+
+  .primary-button,
+  .action-btn-sm,
+  .icon-button,
+  .menu-button,
+  .nav-item,
+  .module-card,
+  .status-card,
+  .feature-panel,
+  .chat-panel,
+  input,
+  select,
+  textarea {
+    transition: none !important;
+  }
+}

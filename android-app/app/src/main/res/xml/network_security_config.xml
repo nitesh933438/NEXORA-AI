@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    NEXORA AI Network Security Configuration
+    - Production: HTTPS enforced, system CAs trusted, cleartext disabled.
+    - Development: Explicitly scoped local network and emulator exceptions only.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Development domain-config: restricted to localhost and Android emulator bridge -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <!-- Local network development IP ranges can be configured in debug builds if needed -->
+    </domain-config>
+</network-security-config>

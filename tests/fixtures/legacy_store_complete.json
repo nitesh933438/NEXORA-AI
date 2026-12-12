@@ -1,0 +1,330 @@
+{
+  "memories": [
+    {
+      "id": 10,
+      "content": "User prefers concise architectural summaries with exact commands.",
+      "created_at": "2026-11-10T08:15:00.000Z"
+    }
+  ],
+  "conversations": [
+    {
+      "id": "conv-alpha-001",
+      "title": "Architecture Planning Session",
+      "created_at": "2026-11-11T09:00:00.000Z",
+      "updated_at": "2026-11-11T09:12:00.000Z"
+    }
+  ],
+  "messages": [
+    {
+      "id": 101,
+      "conversation_id": "conv-alpha-001",
+      "role": "user",
+      "content": "Plan the Phase 1 SQLite migration.",
+      "created_at": "2026-11-11T09:00:30.000Z"
+    },
+    {
+      "id": 102,
+      "conversation_id": "conv-alpha-001",
+      "role": "assistant",
+      "content": "Start with atomic transaction boundaries and foreign key checks.",
+      "created_at": "2026-11-11T09:01:00.000Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj-nexora-core",
+      "title": "NEXORA Core Evolution",
+      "description": "Consolidate backend runtime and SQLite storage.",
+      "goals": ["Single FastAPI backend", "Zero data loss"],
+      "status": "active",
+      "created_at": "2026-11-01T10:00:00.000Z",
+      "updated_at": "2026-11-12T10:00:00.000Z"
+    }
+  ],
+  "activeProjectId": "proj-nexora-core",
+  "knowledgeItems": [
+    {
+      "id": "kb_abc123def456",
+      "title": "SQLite WAL Best Practices",
+      "content": "Enable WAL mode and busy_timeout on every SQLite connection.",
+      "summary": "SQLite WAL concurrency configuration notes.",
+      "source_type": "technical_note",
+      "source_url": "https://sqlite.org/wal.html",
+      "source_title": "Write-Ahead Logging",
+      "tags": ["sqlite", "database"],
+      "topic": "architecture",
+      "project": "proj-nexora-core",
+      "created_at": "2026-11-05T11:00:00.000Z",
+      "updated_at": "2026-11-05T11:30:00.000Z"
+    }
+  ],
+  "personalMemories": [
+    {
+      "id": "pm_fed987cba654",
+      "content": "Primary workstation runs Windows 11 with PowerShell 7.",
+      "category": "project_context",
+      "scope": "project",
+      "project_id": "proj-nexora-core",
+      "source_type": "explicit_user",
+      "confidence": 0.95,
+      "status": "active",
+      "created_at": "2026-11-06T12:00:00.000Z",
+      "updated_at": "2026-11-06T12:05:00.000Z"
+    }
+  ],
+  "taskPlans": [
+    {
+      "id": "plan-001",
+      "goal": "Prepare database migration harness",
+      "expected_outcome": "Verified idempotent migration script",
+      "project_id": "proj-nexora-core",
+      "source_type": "user_request",
+      "source_ref_id": null,
+      "status": "approved",
+      "phases": ["Discovery", "Verification"],
+      "tasks": [
+        {
+          "key": "t1",
+          "phase": "Discovery",
+          "title": "Inspect schema constraints",
+          "description": "Verify FKs and indexes",
+          "priority": "high",
+          "action_type": "analysis",
+          "risk_level": "low",
+          "approval_required": false,
+          "depends_on": [],
+          "estimated_duration_minutes": 15,
+          "verification_criteria": "All tables inspected"
+        }
+      ],
+      "risks": ["Schema mismatch"],
+      "missing_information": [],
+      "required_permissions": [],
+      "verification_criteria": ["integrity_check passes"],
+      "created_at": "2026-11-08T08:00:00.000Z",
+      "updated_at": "2026-11-08T08:10:00.000Z",
+      "approved_at": "2026-11-08T08:10:00.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task-parent-001",
+      "plan_id": "plan-001",
+      "project_id": "proj-nexora-core",
+      "parent_task_id": null,
+      "phase_name": "Discovery",
+      "title": "Inspect schema constraints",
+      "description": "Audit all 23 SQLite tables",
+      "status": "completed",
+      "priority": "high",
+      "ai_recommended_priority": "high",
+      "priority_reason": "Foundational prerequisite",
+      "user_priority_override": true,
+      "estimated_duration_minutes": 15,
+      "due_date": "2026-11-15T18:00:00.000Z",
+      "scheduled_for": null,
+      "recurrence_rule": null,
+      "task_source": "user_request",
+      "source_ref_id": null,
+      "execution_mode": "assisted",
+      "action_type": "analysis",
+      "risk_level": "low",
+      "approval_required": false,
+      "approved_for_execution": true,
+      "approved_at": "2026-11-08T08:10:00.000Z",
+      "verification_criteria": "All 23 tables verified",
+      "verification_status": "verified",
+      "verification_details": "Completed check",
+      "progress_percent": 100,
+      "retry_count": 0,
+      "max_retries": 3,
+      "dependency_ids": [],
+      "created_at": "2026-11-08T08:10:00.000Z",
+      "updated_at": "2026-11-08T09:00:00.000Z",
+      "completed_at": "2026-11-08T09:00:00.000Z"
+    },
+    {
+      "id": "task-child-002",
+      "plan_id": "plan-001",
+      "project_id": "proj-nexora-core",
+      "parent_task_id": "task-parent-001",
+      "phase_name": "Verification",
+      "title": "Run migration dry-run",
+      "description": "Verify dry-run leaves DB unmodified",
+      "status": "ready",
+      "priority": "normal",
+      "ai_recommended_priority": "normal",
+      "priority_reason": "Follow-up task",
+      "user_priority_override": false,
+      "estimated_duration_minutes": 20,
+      "due_date": "2026-11-16T18:00:00.000Z",
+      "scheduled_for": null,
+      "recurrence_rule": null,
+      "task_source": "user_request",
+      "source_ref_id": null,
+      "execution_mode": "assisted",
+      "action_type": "analysis",
+      "risk_level": "low",
+      "approval_required": false,
+      "approved_for_execution": false,
+      "approved_at": null,
+      "verification_criteria": "SHA256 unchanged",
+      "verification_status": "not_started",
+      "verification_details": null,
+      "progress_percent": 0,
+      "retry_count": 0,
+      "max_retries": 3,
+      "dependency_ids": ["task-parent-001"],
+      "created_at": "2026-11-08T08:11:00.000Z",
+      "updated_at": "2026-11-08T08:11:00.000Z",
+      "completed_at": null
+    }
+  ],
+  "taskRuns": [
+    {
+      "id": "run-001",
+      "task_id": "task-parent-001",
+      "plan_id": "plan-001",
+      "status": "completed",
+      "tool_calls_used": 1,
+      "retries_used": 0,
+      "started_at": "2026-11-08T08:50:00.000Z",
+      "finished_at": "2026-11-08T09:00:00.000Z",
+      "duration_ms": 600.0,
+      "summary": "Schema inspection finished",
+      "error_message": null,
+      "verification_passed": true,
+      "steps": [
+        {
+          "step_index": 1,
+          "action_type": "analysis",
+          "tool_name": "get_project_context",
+          "status": "completed",
+          "output_summary": "Loaded project metadata",
+          "error_message": null,
+          "started_at": "2026-11-08T08:50:00.000Z",
+          "finished_at": "2026-11-08T08:51:00.000Z"
+        }
+      ]
+    }
+  ],
+  "dailyBriefings": [
+    {
+      "id": "brief-2026-11-11",
+      "briefing_date": "2026-11-11",
+      "timezone": "Asia/Kolkata",
+      "content_hash": "hash123456",
+      "payload": {
+        "summary_text": "Daily Briefing (2026-11-11): 1 ready task.",
+        "generated_by": "deterministic",
+        "generated_at_utc": "2026-11-11T02:30:00.000Z"
+      },
+      "updated_at": "2026-11-11T02:31:00.000Z"
+    }
+  ],
+  "proactiveSuggestions": [
+    {
+      "id": "sugg-001",
+      "fingerprint": "fp-run-dry-run-001",
+      "suggestion_type": "task_prioritization",
+      "severity": "moderate",
+      "title": "Run migration dry-run",
+      "reason": "Verification task is ready.",
+      "recommended_action": "Execute dry-run test",
+      "evidence": [{"task_id": "task-child-002"}],
+      "project_id": "proj-nexora-core",
+      "task_id": "task-child-002",
+      "status": "new",
+      "created_at": "2026-11-11T03:00:00.000Z",
+      "updated_at": "2026-11-11T03:00:00.000Z",
+      "viewed_at": null,
+      "acted_at": null,
+      "expires_at": null
+    }
+  ],
+  "focusSessions": [
+    {
+      "id": "focus-001",
+      "task_id": "task-child-002",
+      "project_id": "proj-nexora-core",
+      "task_title_snapshot": "Run migration dry-run",
+      "objective": "Verify idempotent importer",
+      "verification_criteria": "15 tests pass",
+      "status": "paused",
+      "planned_minutes": 25,
+      "elapsed_seconds": 300,
+      "last_resumed_at": null,
+      "started_at": "2026-11-11T04:00:00.000Z",
+      "paused_at": "2026-11-11T04:05:00.000Z",
+      "ended_at": null,
+      "reflection_note": "Midway checkpoint",
+      "follow_up_task_id": null,
+      "created_at": "2026-11-11T04:00:00.000Z",
+      "updated_at": "2026-11-11T04:05:00.000Z"
+    }
+  ],
+  "dailyReviews": [
+    {
+      "id": "rev-2026-11-11",
+      "review_date": "2026-11-11",
+      "timezone": "Asia/Kolkata",
+      "completed_task_ids": ["task-parent-001"],
+      "confirmed_accomplishments": ["Completed SQLite schema inspection"],
+      "reflection_notes": "Solid foundation built.",
+      "carry_forward_task_ids": ["task-child-002"],
+      "tomorrow_priority_task_ids": ["task-child-002"],
+      "snapshot": {"completed_count": 1},
+      "created_at": "2026-11-11T13:00:00.000Z",
+      "updated_at": "2026-11-11T13:05:00.000Z"
+    }
+  ],
+  "intelligencePreferences": {
+    "proactive_enabled": true,
+    "timezone": "Asia/Kolkata",
+    "daily_briefing_hour": 9,
+    "daily_briefing_minute": 15,
+    "daily_review_hour": 19,
+    "daily_review_minute": 30,
+    "deadline_reminder_hours": 12,
+    "scheduler_enabled": true,
+    "refresh_interval_minutes": 45,
+    "quiet_hours_start": 23,
+    "quiet_hours_end": 6,
+    "in_app_notifications_enabled": true,
+    "browser_notifications_enabled": false,
+    "browser_permission_state": "default",
+    "use_llm_commentary": false,
+    "updated_at": "2026-11-11T01:00:00.000Z"
+  },
+  "proactiveNotifications": [
+    {
+      "id": "notif-001",
+      "notification_type": "morning_briefing",
+      "title": "Daily Briefing Ready",
+      "body": "1 ready task in NEXORA Core Evolution.",
+      "severity": "moderate",
+      "project_id": "proj-nexora-core",
+      "task_id": "task-child-002",
+      "suggestion_id": "sugg-001",
+      "channel": "in_app",
+      "delivery_status": "delivered_in_app",
+      "read_at": null,
+      "slot_key": "morning_briefing:2026-11-11:Asia/Kolkata",
+      "created_at": "2026-11-11T02:32:00.000Z"
+    }
+  ],
+  "schedulerRuns": [
+    {
+      "id": "srun-001",
+      "job_name": "morning_briefing",
+      "slot_key": "morning_briefing:2026-11-11:Asia/Kolkata",
+      "status": "completed",
+      "missed_catchup": 0,
+      "details": "Generated morning briefing cleanly.",
+      "started_at": "2026-11-11T02:30:00.000Z",
+      "finished_at": "2026-11-11T02:30:05.000Z"
+    }
+  ],
+  "nextMemoryId": 11,
+  "nextMessageId": 103
+}

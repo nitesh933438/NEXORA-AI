@@ -1,0 +1,134 @@
+{
+  "name": "nexora-desktop",
+  "version": "1.0.0",
+  "description": "NEXORA AI Self-Contained Windows Desktop Shell & Installer",
+  "main": "dist/src/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "electron .",
+    "test": "node --test dist/tests/desktop_tests.test.js",
+    "verify-packaging": "node scripts/verify_packaging_security.mjs",
+    "build-backend": "python build_backend.py",
+    "pack": "electron-builder --win --dir",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.0.0"
+  },
+  "build": {
+    "appId": "com.nexora.ai.desktop",
+    "productName": "NEXORA AI",
+    "directories": {
+      "output": "release-builds",
+      "app": "."
+    },
+    "files": [
+      "dist/src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!**/*.key",
+      "!**/*.pem",
+      "!**/*.p12",
+      "!**/*.pfx",
+      "!**/*.jks",
+      "!**/.env",
+      "!**/.env.*"
+    ],
+    "extraResources": [
+      {
+        "from": "dist-backend",
+        "to": "dist-backend",
+        "filter": [
+          "**/*",
+          "!**/certs/**",
+          "!**/*.key",
+          "!**/*.pem",
+          "!**/*.p12",
+          "!**/*.pfx",
+          "!**/*.jks",
+          "!**/.env",
+          "!**/.env.*"
+        ]
+      },
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.db",
+          "!**/*.db-wal",
+          "!**/*.db-shm",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/logs/**",
+          "!**/uploads/**",
+          "!**/temp_uploads/**",
+          "!**/certs/**",
+          "!**/*.key",
+          "!**/*.pem",
+          "!**/*.p12",
+          "!**/*.pfx",
+          "!**/*.jks",
+          "!**/*.keystore",
+          "!**/*.crt",
+          "!**/*.csr",
+          "!**/*.der",
+          "!**/*credentials*.json",
+          "!**/*secret*.json"
+        ]
+      },
+      {
+        "from": "../desktop-agent",
+        "to": "desktop-agent",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.log",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/certs/**",
+          "!**/*.key",
+          "!**/*.pem",
+          "!**/*.p12",
+          "!**/*.pfx"
+        ]
+      },
+      {
+        "from": "../frontend/dist",
+        "to": "frontend/dist"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "NEXORA-AI-Setup-${version}-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "NEXORA-AI-Portable-${version}-${arch}.${ext}"
+    },
+    "publish": []
+  }
+}

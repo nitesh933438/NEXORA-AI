@@ -1,0 +1,7 @@
+{
+  "name": "NEXORA AI",
+  "description": "NEXORA AI personal intelligence workspace with chat, speech tools, memory, and local agent foundations.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

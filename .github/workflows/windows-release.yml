@@ -1,0 +1,153 @@
+name: Windows Release Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install pyinstaller
+
+      - name: Run Backend Unit & Security Verification Suites
+        run: |
+          python -m unittest discover -s tests -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { throw "Python unit tests failed with exit code $LASTEXITCODE" }
+          python tests/verify_phase_9_1a_standalone.py
+          if ($LASTEXITCODE -ne 0) { throw "Independent security verification failed with exit code $LASTEXITCODE" }
+
+      - name: Build Backend Standalone Executable via PyInstaller
+        run: |
+          cd desktop-app
+          python build_backend.py --compile
+          if (!(Test-Path "dist-backend/nexora_backend.exe")) {
+            throw "Backend executable nexora_backend.exe was not generated successfully."
+          }
+
+      - name: Install Frontend & Desktop Dependencies and Build
+        run: |
+          npm install
+          cd frontend && npm install && npm run lint && npm run build
+          cd ../desktop-app && npm install && npm run build
+
+      - name: Run Desktop Security & Lifecycle Unit Tests
+        run: |
+          cd desktop-app
+          npm test
+
+      - name: Build Windows x64 NSIS Installer & Portable Artifacts
+        run: |
+          cd desktop-app
+          npx electron-builder --win --x64 --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional Windows Authenticode Code Signing Secrets (configured in repository secrets)
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      - name: Verify Packaged Dashboard and Runtime Security
+        run: |
+          $resources = "desktop-app/release-builds/win-unpacked/resources"
+          $uiIndex = Join-Path $resources "frontend/dist/index.html"
+          if (!(Test-Path $uiIndex)) {
+            throw "Bundled NEXORA dashboard is missing: $uiIndex"
+          }
+          node desktop-app/scripts/verify_packaging_security.mjs --target $resources --require-target
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged runtime security verification failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Stage Output Structure, Verify Signatures & Generate Manifest
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-artifacts/windows/installer" | Out-Null
+          New-Item -ItemType Directory -Force -Path "release-artifacts/windows/portable" | Out-Null
+          New-Item -ItemType Directory -Force -Path "release-artifacts/windows/manifests" | Out-Null
+
+          $installerSrc = "desktop-app/release-builds/NEXORA-AI-Setup-1.0.0-x64.exe"
+          $portableSrc  = "desktop-app/release-builds/NEXORA-AI-Portable-1.0.0-x64.exe"
+
+          if (!(Test-Path $installerSrc)) {
+            throw "Expected NSIS installer not found at $installerSrc"
+          }
+          if (!(Test-Path $portableSrc)) {
+            throw "Expected Portable executable not found at $portableSrc"
+          }
+
+          $installerDst = "release-artifacts/windows/installer/NEXORA-AI-Setup-1.0.0-x64.exe"
+          $portableDst  = "release-artifacts/windows/portable/NEXORA-AI-Portable-1.0.0-x64.exe"
+
+          Copy-Item $installerSrc $installerDst -Force
+          Copy-Item $portableSrc $portableDst -Force
+
+          $timestamp = Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ"
+          $commitSha = "${{ github.sha }}"
+          $version = "1.0.0"
+
+          $artifacts = @()
+          foreach ($target in @(
+            @{ path = $installerDst; type = "nsis-installer" },
+            @{ path = $portableDst;  type = "portable-executable" }
+          )) {
+            $item = Get-Item $target.path
+            $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLower()
+            $sig  = Get-AuthenticodeSignature $item.FullName
+            $isSigned = ($sig.Status -eq "Valid")
+            "$hash  $($item.Name)" | Out-File -FilePath "$($item.FullName).sha256" -Encoding utf8
+            "$hash  $($target.path)" | Out-File -FilePath "release-artifacts/windows/manifests/SHA256SUMS-windows.txt" -Append -Encoding utf8
+            $artifacts += @{
+              filename = $item.Name
+              relative_path = $target.path
+              type = $target.type
+              size_bytes = $item.Length
+              sha256 = $hash
+              signed = $isSigned
+              signature_status = $sig.Status.ToString()
+            }
+          }
+
+          $manifest = @{
+            product = "NEXORA AI"
+            platform = "windows-x64"
+            version = $version
+            timestamp = $timestamp
+            commit = $commitSha
+            workflow_run_id = "${{ github.run_id }}"
+            artifacts = $artifacts
+          }
+
+          $manifest | ConvertTo-Json -Depth 5 | Out-File -FilePath "release-artifacts/windows/manifests/windows-release-manifest.json" -Encoding utf8
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-windows-x64-release-artifacts
+          path: |
+            release-artifacts/windows/installer/NEXORA-AI-Setup-1.0.0-x64.exe
+            release-artifacts/windows/installer/NEXORA-AI-Setup-1.0.0-x64.exe.sha256
+            release-artifacts/windows/portable/NEXORA-AI-Portable-1.0.0-x64.exe
+            release-artifacts/windows/portable/NEXORA-AI-Portable-1.0.0-x64.exe.sha256
+            release-artifacts/windows/manifests/SHA256SUMS-windows.txt
+            release-artifacts/windows/manifests/windows-release-manifest.json

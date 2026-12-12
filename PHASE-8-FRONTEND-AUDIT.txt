@@ -1,0 +1,802 @@
+===========================================================================
+NEXORA AI - PHASE 8 COMPLETE FRONTEND AUDIT
+===========================================================================
+
+
+### FILE: frontend/package.json
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 3000 --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview --port 3000 --host 0.0.0.0"
+  },
+  "dependencies": {
+    "lucide-react": "^1.70.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "oxlint": "^1.90.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6"
+  }
+}
+
+
+### FILE: frontend/src/App.tsx
+LINES: 1862
+--- COMPONENTS / NAVIGATION / INTERACTIONS ---
+9: import { useBrowserVoice } from "./hooks/useBrowserVoice";
+21: } from "./utils/chatStream";
+24: type Page = "Overview" | "Daily Assistant" | "AI Chat" | "Tasks & Workflows" | "Voice Assistant" | "My Devices" | "Automation" | "Developer Mode" | "Memory" | "Settings";
+26: type ChatMessage = {
+74:   { name: "AI Chat", icon: MessageSquare },
+76:   { name: "Voice Assistant", icon: Mic },
+84: function renderFormattedText(text: string) {
+89:         <pre key={idx} className="chat-code-block">
+90:           {block.language && <div className="chat-code-lang">{block.language}</div>}
+98:       <p key={idx} className="chat-paragraph">
+101:             return <strong key={pIdx} className="chat-inline-bold">{part.slice(2, -2)}</strong>;
+104:             return <code key={pIdx} className="chat-inline-code">{part.slice(1, -1)}</code>;
+113: function App() {
+115:   const [sidebarOpen, setSidebarOpen] = useState(false);
+118:   const [messages, setMessages] = useState<ChatMessage[]>([]);
+143:   const sendChatRef = useRef<((text: string) => Promise<void>) | null>(null);
+144:   const voiceAutoSubmitRef = useRef(false);
+146:   const voice = useBrowserVoice(
+150:         if (voiceAutoSubmitRef.current && sendChatRef.current) {
+151:           void sendChatRef.current(finalText);
+156:   voiceAutoSubmitRef.current = Boolean(voice.settings.autoSend || voice.settings.handsFree);
+160:       if (!voice.listening && !voice.speaking) {
+161:         voice.start(voice.settings.language);
+163:     }, [voice])
+169:     if (voice.listening || voice.speaking) {
+178:     if (wasSpeakingRef.current && !voice.speaking && voice.settings.handsFree && !voice.listening) {
+180:         voice.start(voice.settings.language);
+185:     wasSpeakingRef.current = voice.speaking;
+187:     voice.listening,
+188:     voice.speaking,
+189:     voice.settings.handsFree,
+190:     voice.settings.language,
+191:     voice,
+225:   // Streaming & smart autoscroll refs
+229:   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+234:   const handleChatScroll = () => {
+235:     const el = chatScrollRef.current;
+237:     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+241:   const scrollToBottomIfPinned = useCallback((force = false) => {
+242:     const el = chatScrollRef.current;
+245:       el.scrollTop = el.scrollHeight;
+250:     scrollToBottomIfPinned(false);
+251:   }, [messages, scrollToBottomIfPinned]);
+282:       if (!r.ok) throw new Error("Memory service unavailable");
+370:     if (active === "AI Chat") void loadConversations();
+399:           setTimeout(() => scrollToBottomIfPinned(true), 20);
+409:   }, [conversationId, baseApi, scrollToBottomIfPinned]);
+423:   const sendChat = async (text: string) => {
+444:     setTimeout(() => scrollToBottomIfPinned(true), 10);
+454:       const r = await fetch(`${baseApi}/chat/stream`, {
+599:       if (voice.settings.autoSpeak && accumulatedReply.trim()) {
+600:         voice.speak(accumulatedReply, voice.settings.language);
+645:   sendChatRef.current = sendChat;
+647:   const onChatSubmit = (e: FormEvent) => {
+649:     void sendChat(message);
+652:   const selectConversation = (targetId: string) => {
+677:       setError("Please wait for the active response to finish or click Stop before starting a new chat.");
+694:   const startRenameConversation = (conv: ConversationSummary) => {
+770:   const saveApiSettings = (url: string) => {
+783:   const go = (name: Page) => {
+785:     setSidebarOpen(false);
+796:       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+800:           <button className="mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X size={20}/></button>
+803:         <nav>
+805:             <button key={name} className={`nav-item ${active === name ? "active" : ""}`} onClick={() => go(name)}>
+809:         </nav>
+810:         <div className="sidebar-bottom">
+822:       {sidebarOpen && <div className="mobile-overlay" onClick={() => setSidebarOpen(false)}/>}
+826:             <button className="menu-button" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={21}/></button>
+830:             <button
+833:               onClick={() => go("My Devices")}
+840:             <button className="icon-button" aria-label="Refresh status" onClick={() => { void checkHealth(); void loadAgentStatus(true); }}><RefreshCw size={17}/></button>
+860:                   <p>Chat with Gemini in real-time, manage conversation history, save personal memories and explore local assistant tools.</p>
+861:                   <button className="primary-button" onClick={() => go("AI Chat")}>
+862:                     <MessageSquare size={17}/> Open AI Chat <span>→</span>
+879:                   { name: "AI Intelligence", desc: "Real-time streaming chat & history", icon: BrainCircuit, page: "AI Chat" as Page },
+881:                   { name: "Voice Assistant", desc: "Browser speech tools", icon: Mic, page: "Voice Assistant" as Page },
+887:                   <button className="module-card" key={name} onClick={() => go(page)}>
+914:           {active === "AI Chat" && (
+915:             <section className="module-page chat-module-page">
+917:               <div className="chat-page-header">
+919:                   <h1>AI Chat</h1>
+920:                   <p className="page-description">Real-time streaming chat with persistent conversation history and memory context.</p>
+922:                 <button
+924:                   className="secondary-button mobile-history-toggle"
+925:                   onClick={() => setHistoryDrawerOpen(prev => !prev)}
+931:               <div className="chat-workspace">
+932:                 {/* Conversation History Sidebar / Drawer */}
+933:                 <aside className={`history-sidebar ${historyDrawerOpen ? "history-open" : ""}`}>
+937:                       <button
+940:                         onClick={() => void loadConversations()}
+942:                         aria-label="Refresh conversations"
+946:                       <button
+948:                         className="primary-button new-chat-btn"
+949:                         onClick={() => void newConversation()}
+954:                       <button
+956:                         className="icon-button mobile-history-close"
+957:                         onClick={() => setHistoryDrawerOpen(false)}
+958:                         aria-label="Close history"
+969:                       onChange={e => setHistorySearch(e.target.value)}
+971:                       aria-label="Search conversations"
+974:                       <button
+977:                         onClick={() => setHistorySearch("")}
+978:                         aria-label="Clear search"
+988:                       <button type="button" className="secondary-button" onClick={() => void loadConversations()}>
+999:                         {historySearch ? "No matching conversations found." : "No saved conversations yet. Start chatting!"}
+1016:                                   onChange={e => setEditingTitle(e.target.value)}
+1024:                                 <button
+1027:                                   onClick={() => void submitRenameConversation(conv.id)}
+1028:                                   aria-label="Save title"
+1032:                                 <button
+1035:                                   onClick={() => setEditingConvId(null)}
+1036:                                   aria-label="Cancel rename"
+1043:                                 <span>Delete this chat?</span>
+1045:                                   <button
+1048:                                     onClick={() => void confirmDeleteConversation(conv.id)}
+1052:                                   <button
+1055:                                     onClick={() => setConfirmDeleteId(null)}
+1063:                                 <button
+1066:                                   onClick={() => selectConversation(conv.id)}
+1077:                                   <button
+1080:                                     onClick={() => startRenameConversation(conv)}
+1082:                                     aria-label="Rename conversation"
+1086:                                   <button
+1089:                                     onClick={() => setConfirmDeleteId(conv.id)}
+1091:                                     aria-label="Delete conversation"
+1105:                 {/* Main Chat Panel */}
+1106:                 <div className="chat-panel">
+1107:                   <div className="chat-heading">
+1109:                     <div className="chat-heading-info">
+1115:                     <div className="chat-heading-actions">
+1117:                         <button
+1120:                           onClick={stopGeneration}
+1125:                       <button
+1128:                         onClick={() => setResearchMode(prev => !prev)}
+1134:                       <button
+1137:                         onClick={() => void newConversation()}
+1140:                         <Plus size={15}/> New chat
+1146:                     className="chat-scroll-area"
+1147:                     ref={chatScrollRef}
+1148:                     onScroll={handleChatScroll}
+1151:                       <div className="chat-empty">
+1156:                       <div className="chat-empty">
+1162:                       <div className="chat-messages">
+1164:                           <div key={i} className={`chat-bubble ${m.role} ${m.streaming ? "streaming-bubble" : ""}`}>
+1165:                             <div className="chat-bubble-header">
+1186:                                             : tc.status === "unavailable"
+1187:                                               ? "Unavailable"
+1216:                                                     <button
+1220:                                                       onClick={() => void handleSetAgentApproval(true, [tc.tool])}
+1224:                                                     <button
+1228:                                                       onClick={() => void handleSetAgentApproval(false, [tc.tool])}
+1247:                             <div className="chat-bubble-content">
+1255:                               <button className="speak-button" onClick={() => voice.speak(m.text)}>
+1265:                   {error && <div className="chat-error" role="alert">{error}</div>}
+1266:                   <form className="chat-input" onSubmit={onChatSubmit}>
+1269:                       onChange={e => setMessage(e.target.value)}
+1270:                       placeholder={voice.listening ? "Listening to your voice..." : "Ask NEXORA anything in Hindi, Hinglish or English…"}
+1274:                     <button
+1276:                       className={`secondary-button ${voice.listening ? "danger-button" : ""}`}
+1277:                       onClick={() => voice.listening ? voice.stop() : voice.start(voice.settings.language)}
+1278:                       title={voice.listening ? "Stop listening" : "Start voice input"}
+1279:                       style={{ width: "40px", padding: 0, display: "grid", placeItems: "center", border: 0, background: voice.listening ? "#9b3446" : "#1a2943", color: voice.listening ? "#ffd8de" : "#cbd8f0", borderRadiu
+1284:                       <button
+1287:                         onClick={stopGeneration}
+1288:                         aria-label="Stop generation"
+1294:                       <button type="submit" disabled={!message.trim()} aria-label="Send message">
+1299:                   <p className="chat-disclaimer">AI can make mistakes. Verify important information.</p>
+1305:           {active === "Voice Assistant" && (
+1308:               <h1>Voice Assistant & Natural Conversation</h1>
+1311:                 <div className="voice-orb">
+1312:                   <Mic size={38} color={voice.listening || voice.speaking ? "#a799ff" : undefined}/>
+1315:                   {voice.listening
+1317:                     : voice.speaking
+1319:                       : "Voice Assistant Ready"}
+1322:                   {voice.listening && voice.interimTranscript
+1323:                     ? `Hearing: "${voice.interimTranscript}"`
+1324:                     : voice.supported
+1329:                 {(voice.listening || voice.speaking) && (
+1330:                   <div className="voice-waveform">
+1335:                 <div className="voice-actions">
+1336:                   <button
+1337:                     className={`primary-button ${voice.listening ? "danger-button" : ""}`}
+1338:                     onClick={() => voice.listening ? voice.stop() : voice.start(voice.settings.language)}
+1340:                     <Mic size={17}/> {voice.listening ? "Stop Listening" : "Start Voice Input"}
+1342:                   {voice.speaking && (
+1343:                     <button className="secondary-button" onClick={voice.stopSpeaking}>
+1349:                 {voice.transcript && (
+1352:                     <p>{voice.transcript}</p>
+1354:                       <button
+1356:                         onClick={() => {
+1357:                           setActive("AI Chat");
+1358:                           setMessage(voice.transcript);
+1359:                           void sendChat(voice.transcript);
+1362:                         Send to AI Chat <Send size={15}/>
+1368:                 {voice.error && <div className="chat-error">{voice.error}</div>}
+1371:                 <div className="voice-settings-toggle">
+1376:                     onChange={e => wakeWord.updateSettings({ enabled: e.target.checked })}
+1389:                 <h3 style={{ textAlign: "left", marginTop: "24px" }}>Voice Configuration & Settings</h3>
+1390:                 <div className="voice-settings-grid" style={{ textAlign: "left" }}>
+1391:                   <div className="voice-settings-item">
+1394:                       value={voice.settings.language}
+1395:                       onChange={e => voice.updateSettings({ language: e.target.value })}
+1402:                   <div className="voice-settings-item">
+1403:                     <label>Synthesized Voice</label>
+1405:                       value={voice.settings.voiceName}
+1406:                       onChange={e => voice.updateSettings({ voiceName: e.target.value })}
+1408:                       <option value="">Default System Voice</option>
+1409:                       {voice.voices.map(v => (
+1416:                   <div className="voice-settings-item">
+1417:                     <label>Speech Rate: {voice.settings.rate}x</label>
+1420:                       value={voice.settings.rate}
+1421:                       onChange={e => voice.updateSettings({ rate: parseFloat(e.target.value) })}
+1424:                   <div className="voice-settings-item">
+1425:                     <label>Speech Pitch: {voice.settings.pitch}</label>
+1428:                       value={voice.settings.pitch}
+1429:                       onChange={e => voice.updateSettings({ pitch: parseFloat(e.target.value) })}
+1434:                 <div className="voice-settings-toggle">
+1438:                     checked={voice.settings.autoSpeak}
+1439:                     onChange={e => voice.updateSettings({ autoSpeak: e.target.checked })}
+1443:                 <div className="voice-settings-toggle">
+1447:                     checked={voice.settings.autoSend}
+1448:                     onChange={e => voice.updateSettings({ autoSend: e.target.checked })}
+1452:                 <div className="voice-settings-toggle">
+1456:                     checked={voice.settings.handsFree}
+1457:                     onChange={e => voice.updateSettings({ handsFree: e.target.checked })}
+1469:               <p className="page-description">Add, view and delete saved facts. These are included as context in Gemini chat.</p>
+1474:                     onChange={e => setMemoryInput(e.target.value)}
+1478:                   <button className="primary-button" disabled={!memoryInput.trim() || memoryBusy}>
+1482:                 {error && <div className="chat-error">{error}</div>}
+1490:                         <button className="danger-button" onClick={() => void removeMemory(m.id)} aria-label="Delete memory">
+1497:                 <button className="secondary-button" onClick={() => void loadMemories()}><RefreshCw size={15}/> Refresh memories</button>
+1532:                   <button
+1537:                     onClick={() => void handleConnectAgent()}
+1542:                   <button
+1546:                     onClick={() => void handleDisconnectAgent()}
+1553:                   <div className="chat-error" role="status">
+1590:                   <button
+1595:                     onClick={() => void handleSetAgentApproval(true)}
+1599:                   <button
+1603:                     onClick={() => void handleSetAgentApproval(false)}
+1621:                         <button
+1625:                           onClick={() => void handleSetAgentApproval(!t.approved, [t.name])}
+1674:                   <button type="button" className="primary-button" style={{ marginTop: 0 }} onClick={() => go("Tasks & Workflows")}>
+1701:                   <li><code>POST /chat/stream</code> — Server-Sent Events (SSE) real-time streaming chat & agent tool execution</li>
+1702:                   <li><code>POST /chat</code> — Synchronous Gemini agent chat fallback</li>
+1738:                   onChange={e => setSettingsUrl(e.target.value)}
+1742:                   <button className="primary-button" onClick={() => saveApiSettings(settingsUrl)} style={{ marginTop: 0 }}>
+1745:                   <button className="secondary-button" onClick={() => saveApiSettings("")} style={{ marginTop: 0 }}>
+1748:                   <button className="secondary-button" onClick={() => saveApiSettings("http://127.0.0.1:8000")} style={{ marginTop: 0 }}>
+1752:                 {settingsSaved && <div className="chat-error" style={{ background: "#173d36", borderColor: "#2d6a5c", color: "#a6f4dc" }}>Backend configuration updated! Checking connection...</div>}
+1754:                 <h3 style={{ marginTop: "24px" }}>Voice & Speech Settings (Phase 5.1)</h3>
+1755:                 <div className="voice-settings-grid" style={{ textAlign: "left", marginBottom: "16px" }}>
+1756:                   <div className="voice-settings-item">
+1759:                       value={voice.settings.language}
+1760:                       onChange={e => voice.updateSettings({ language: e.target.value })}
+1767:                   <div className="voice-settings-item">
+1768:                     <label>Synthesized Voice</label>
+1770:                       value={voice.settings.voiceName}
+1771:                       onChange={e => voice.updateSettings({ voiceName: e.target.value })}
+1773:                       <option value="">Default System Voice</option>
+1774:                       {voice.voices.map(v => (
+1781:                   <div className="voice-settings-item">
+1782:                     <label>Speech Rate: {voice.settings.rate}x</label>
+1785:                       value={voice.settings.rate}
+1786:                       onChange={e => voice.updateSettings({ rate: parseFloat(e.target.value) })}
+1789:                   <div className="voice-settings-item">
+1790:                     <label>Speech Pitch: {voice.settings.pitch}</label>
+1793:                       value={voice.settings.pitch}
+1794:                       onChange={e => voice.updateSettings({ pitch: parseFloat(e.target.value) })}
+1798:                 <div className="voice-settings-toggle">
+1802:                     checked={voice.settings.autoSpeak}
+1803:                     onChange={e => voice.updateSettings({ autoSpeak: e.target.checked })}
+1807:                 <div className="voice-settings-toggle">
+1811:                     checked={voice.settings.autoSend}
+1812:                     onChange={e => voice.updateSettings({ autoSend: e.target.checked })}
+1816:                 <div className="voice-settings-toggle">
+1820:                     checked={voice.settings.handsFree}
+1821:                     onChange={e => voice.updateSettings({ handsFree: e.target.checked })}
+1825:                 <div className="voice-settings-toggle">
+1830:                     onChange={e => wakeWord.updateSettings({ enabled: e.target.checked })}
+1846:                   <button className="secondary-button" onClick={() => void checkHealth()}><RefreshCw size={15}/> Test connection now</button>
+
+
+### FILE: frontend/src/App.css
+LINES: 184
+--- CSS SELECTORS / RESPONSIVE RULES ---
+1: .counter {
+20: .hero {
+23:   .base,
+24:   .framework,
+25:   .vite {
+30:   .base {
+36:   .framework,
+37:   .vite {
+41:   .framework {
+49:   .vite {
+59: #center {
+67:   @media (max-width: 1024px) {
+73: #next-steps {
+81:     @media (max-width: 1024px) {
+86:   .icon {
+92:   @media (max-width: 1024px) {
+98: #docs {
+101:   @media (max-width: 1024px) {
+107: #next-steps ul {
+114:   .logo {
+133:     .button-icon {
+139:   @media (max-width: 1024px) {
+156: #spacer {
+159:   @media (max-width: 1024px) {
+164: .ticks {
+
+
+### FILE: frontend/src/index.css
+LINES: 461
+--- CSS SELECTORS / RESPONSIVE RULES ---
+2: :root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#e8efff;background:#070b16;font-synthesis:none;text-rendering:optimizeLegibility}
+4: .app-shell{min-height:100vh;display:flex;background:radial-gradient(circle at 75% 0%,#142345 0,transparent 34%),#070b16}
+5: .sidebar{width:255px;flex-shrink:0;border-right:1px solid #1c2941;background:#0b1222;padding:24px 16px;display:flex;flex-direction:column;min-height:100vh;position:sticky;top:0;hei
+6: .brand{display:flex;align-items:center;gap:12px;padding:2px 8px 30px}.brand-icon{width:43px;height:43px;border-radius:13px;display:grid;place-items:center;color:#9c8cff;background:
+7: .workspace-label{font-size:10px;color:#667794;letter-spacing:1.5px;padding:0 12px 12px}.sidebar nav{display:grid;gap:6px}.nav-item{display:flex;align-items:center;gap:13px;width:10
+8: .main-area{flex:1;min-width:0}.topbar{height:72px;border-bottom:1px solid #1c2941;display:flex;align-items:center;justify-content:space-between;padding:0 34px;background:#0a1120cc}
+9: .module-page{min-height:65vh}.module-page h1{margin-top:12px}.page-description{margin-bottom:25px}.chat-panel,.feature-panel,.coming-panel{background:#101a2d;border:1px solid #2638
+12: .chat-module-page .chat-page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:20px}
+13: .chat-module-page .page-description{margin-bottom:0}
+14: .mobile-history-toggle,.mobile-history-close{display:none}
+15: .chat-workspace{display:grid;grid-template-columns:285px minmax(0,1fr);gap:16px;align-items:start;max-width:1180px}
+16: .chat-workspace .chat-panel{max-width:none;display:flex;flex-direction:column;height:640px;padding:18px}
+17: .history-sidebar{background:#0e1729;border:1px solid #243653;border-radius:15px;padding:14px;display:flex;flex-direction:column;height:640px}
+18: .history-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:12px;border-bottom:1px solid #1e2e49;color:#dce6ff;font-size:12px}
+19: .history-header strong{display:flex;align-items:center;gap:7px}
+20: .history-header-actions{display:flex;align-items:center;gap:6px}
+21: .new-chat-btn{margin-top:0;padding:6px 10px;font-size:11px;border-radius:7px;gap:5px}
+22: .history-search{display:flex;align-items:center;gap:7px;background:#09101f;border:1px solid #243756;border-radius:8px;padding:6px 9px;margin:11px 0;color:#7e90ae}
+23: .history-search input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#e5eeff;font-size:11px}
+24: .history-error{background:#431c26;border:1px solid #753544;color:#ffb8c1;border-radius:8px;padding:8px 10px;font-size:11px;margin-bottom:10px;display:flex;align-items:center;justif
+25: .history-error span{display:flex;align-items:center;gap:5px}
+26: .history-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:3px}
+27: .history-empty{color:#798ba9;font-size:11px;text-align:center;padding:34px 12px;line-height:1.5}
+28: .history-item{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:9px 10px;border-radius:9px;background:#0b1323;border:1px solid #1c2c47;transition:bo
+29: .history-item:hover{border-color:#344b74;background:#121e36}
+30: .history-item.active{background:#192747;border-color:#685ce0;box-shadow:inset 3px 0 #8a7dff}
+31: .history-select-btn{flex:1;min-width:0;background:transparent;border:0;padding:0;text-align:left;color:inherit;display:grid;gap:4px}
+32: .history-title-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+33: .history-title{font-size:12px;color:#e6eeff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+34: .history-time{font-size:9px;color:#7385a4;flex-shrink:0}
+35: .history-preview{margin:0;font-size:10px;color:#8496b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+36: .history-item-actions{display:flex;align-items:center;gap:2px;opacity:.75}
+37: .history-item:hover .history-item-actions{opacity:1}
+38: .delete-icon:hover{color:#ff8f9c!important}
+39: .history-rename-row{display:flex;align-items:center;gap:4px;width:100%}
+40: .history-rename-row input{flex:1;min-width:0;background:#070d19;border:1px solid #4c5f88;border-radius:6px;color:#e9f0ff;padding:4px 7px;font-size:11px;outline:0}
+41: .history-confirm-delete{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#ffb4be}
+42: .history-confirm-actions{display:flex;gap:5px}
+43: .history-confirm-actions button{padding:4px 8px;font-size:10px}
+45: .chat-heading{display:flex;align-items:center;gap:12px;border-bottom:1px solid #25334d;padding-bottom:14px;color:#a99bff;flex-shrink:0}
+46: .chat-heading-info{display:grid;gap:3px;min-width:0;flex:1}
+47: .chat-heading strong{font-size:13px;color:#e7edff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+48: .chat-heading small{font-size:10px;color:#8292ae}
+49: .chat-heading-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
+50: .stop-stream-button{padding:7px 11px;font-size:11px}
+52: .chat-scroll-area{flex:1;overflow-y:auto;padding:12px 4px;display:flex;flex-direction:column}
+53: .chat-empty{flex:1;min-height:240px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;color:#9e91ff}
+54: .chat-empty h2{font-size:17px;color:#e5eaff;margin:14px 0 4px}.chat-empty>p{font-size:12px;color:#8595b2}
+55: .chat-messages{width:100%;display:grid;gap:12px;align-content:start}
+56: .chat-bubble{max-width:85%;padding:13px 15px;border-radius:12px;background:#182744;color:#dfe8fa;border:1px solid transparent}
+57: .chat-bubble.user{justify-self:end;background:#302c61;border-color:#474189}
+58: .chat-bubble.streaming-bubble{border-color:#685ce0}
+59: .chat-bubble-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+60: .chat-bubble strong{font-size:10px;color:#b9acff}
+61: .streaming-badge{font-size:9px;color:#8be9c7;background:#13382f;padding:2px 7px;border-radius:12px;font-weight:600}
+62: .chat-bubble-content{margin-top:6px;display:grid;gap:8px}
+63: .chat-paragraph,.chat-bubble p{font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+64: .chat-inline-bold{font-size:13px!important;color:#fff!important;font-weight:600}
+65: .chat-inline-code{background:#0d172a;color:#c3b8ff;padding:2px 5px;border-radius:4px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+66: .chat-code-block{margin:4px 0;padding:11px 13px;background:#09101e;border:1px solid #263959;border-radius:8px;overflow-x:auto;font-size:11.5px;line-height:1.55;color:#cfe0ff}
+67: .chat-code-lang{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#7e92b5;margin-bottom:6px;font-weight:600}
+68: .thinking-dots{color:#9aa8c7;font-style:italic}
+71: .agent-activity-box{margin-top:8px;padding:9px 11px;border-radius:9px;background:#0e182c;border:1px solid #283b5d;display:grid;gap:7px}
+72: .agent-status-line{display:flex;align-items:center;gap:7px;font-size:11px;color:#b2a5ff;font-weight:500}
+73: .tool-calls-list{display:grid;gap:6px}
+74: .tool-call-item{display:grid;gap:3px;padding:6px 8px;border-radius:7px;background:#091121;border:1px solid #1e2f4d}
+75: .tool-call-main{display:flex;align-items:center;justify-content:space-between;gap:8px}
+76: .tool-call-label{font-size:11px;color:#dce6ff;font-weight:500}
+77: .tool-badge{font-size:9px;padding:2px 7px;border-radius:10px;font-weight:600;flex-shrink:0}
+78: .tool-badge-completed{background:#12382e;color:#7de6be;border:1px solid #1f5c4b}
+79: .tool-badge-unavailable{background:#3a2e16;color:#f5c97b;border:1px solid #665126}
+80: .tool-badge-failed{background:#461c26;color:#ffa8b4;border:1px solid #753141}
+81: .tool-badge-running,.tool-badge-requested{background:#24214d;color:#bcb2ff;border:1px solid #453f8a}
+82: .tool-badge-approval_required{background:#4a3312;color:#ffcf7a;border:1px solid #8a6220}
+83: .tool-call-detail{font-size:10px;color:#879ab8;overflow-wrap:anywhere}
+84: .tool-call-error{color:#ff9fab}
+85: .tool-approval-prompt{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:4px;padding:7px 9px;background:#191632;border:1px solid #493f7
+86: .tool-approval-actions{display:flex;gap:6px}
+87: .approval-btn{padding:4px 9px;border-radius:5px;border:1px solid transparent;font-size:10px;font-weight:600;cursor:pointer}
+88: .approval-btn.approve{background:#18473c;color:#8ef2cc;border-color:#2a7562}
+89: .approval-btn.deny{background:#461f2b;color:#ffa7b4;border-color:#743447}
+91: .agent-top-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:20px;border:1px solid #2e405e;background:#101b30;color:#cbd7ee;font-size:10px;font-wei
+92: .agent-dot{width:7px;height:7px;border-radius:50%;background:#7e8ea9}
+93: .agent-state-connected{border-color:#276b59;background:#102b28;color:#8df0ca}
+94: .agent-state-connected .agent-dot{background:#3ce6a7;box-shadow:0 0 8px #3ce6a7}
+95: .agent-state-connecting{border-color:#785d22;background:#2b2210;color:#ffd47e}
+96: .agent-state-connecting .agent-dot{background:#ffc247}
+97: .agent-state-error{border-color:#753141;background:#341620;color:#ffa8b4}
+98: .agent-state-error .agent-dot{background:#ff6b81}
+99: .agent-state-offline .agent-dot{background:#7e8ea9}
+101: .agent-bridge-controls{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
+102: .agent-bridge-controls .primary-button{margin:0}
+103: .agent-metrics-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+104: .agent-metric-card{padding:11px 13px;background:#0b1425;border:1px solid #243550;border-radius:9px;display:grid;gap:4px}
+105: .agent-metric-card span{font-size:10px;color:#7e90ae;text-transform:uppercase;letter-spacing:.04em}
+106: .agent-metric-card strong{font-size:12px;color:#e4edff;overflow-wrap:anywhere}
+107: .agent-approval-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;background:#111d34;border:1px solid #2d4163;border-radiu
+108: .agent-tools-grid{display:grid;gap:9px;margin:12px 0 18px}
+109: .agent-tool-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;background:#0b1425;border:1px solid #243550;border-radius:9p
+110: .agent-tool-row>div:first-child{display:grid;gap:4px;flex:1;min-width:180px}
+111: .agent-tool-row code{font-size:11px;width:fit-content}
+112: .agent-tool-row small{font-size:11px;color:#8fa1bf}
+113: .status-pill.connecting{background:#483615;color:#ffd47e}
+115: .chat-input{display:flex;gap:9px;border:1px solid #304363;background:#0b1425;border-radius:10px;padding:7px;flex-shrink:0;margin-top:8px}
+116: .chat-input input,.memory-form input,.voice-test-input,.feature-panel input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#e9efff;padding:9px;font-size:12px}
+117: .chat-input button{width:40px;border:0;border-radius:8px;background:#7062df;color:white;display:grid;place-items:center}
+118: .chat-input button.stop-btn{background:#9b3446;color:#ffd8de}
+119: .chat-input button:disabled{opacity:.45;cursor:not-allowed}
+120: .chat-disclaimer{font-size:10px;color:#6f809e;text-align:center;margin:8px 0 0;flex-shrink:0}
+121: .chat-error{padding:10px 12px;margin:8px 0;background:#4b202a;border:1px solid #803d4b;color:#ffc0c7;border-radius:8px;font-size:11px}
+123: .secondary-button,.danger-button{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;background:#1a2943;border:1px solid #344768;border-radius:8px;color:#cbd8f0;font-si
+125: @keyframes spin{to{transform:rotate(360deg)}}
+126: .spin-icon{animation:spin 1.2s linear infinite}
+128: @keyframes pulseWave{0%,100%{transform:scaleY(0.4);opacity:.5}50%{transform:scaleY(1.2);opacity:1}}
+129: .voice-waveform{display:flex;align-items:center;justify-content:center;gap:4px;height:36px;margin:12px 0}
+130: .voice-waveform span{display:block;width:4px;height:24px;background:#8b7cfc;border-radius:2px;animation:pulseWave 1.2s ease-in-out infinite}
+131: .voice-waveform span:nth-child(2){animation-delay:.2s;background:#a799ff}
+132: .voice-waveform span:nth-child(3){animation-delay:.4s;background:#7062df}
+133: .voice-waveform span:nth-child(4){animation-delay:.6s;background:#c2b8ff}
+134: .voice-waveform span:nth-child(5){animation-delay:.8s;background:#8b7cfc}
+136: .voice-settings-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:14px 0}
+137: .voice-settings-item{display:grid;gap:5px;background:#0b1425;border:1px solid #243550;border-radius:9px;padding:11px 13px}
+138: .voice-settings-item label{font-size:11px;color:#9cb0ce;font-weight:600}
+139: .voice-settings-item select,.voice-settings-item input[type="range"]{width:100%;background:#131f36;color:#e2ecff;border:1px solid #304363;border-radius:7px;padding:7px;font-size:12
+140: .voice-settings-toggle{display:flex;align-items:center;justify-content:space-between;background:#0b1425;border:1px solid #243550;border-radius:9px;padding:12px 14px;font-size:12px;
+142: @media(max-width:1000px){
+143:   .module-grid{grid-template-columns:repeat(2,1fr)}
+144:   .status-grid{grid-template-columns:repeat(2,1fr)}
+145:   .orb-area{right:4%;opacity:.65}
+146:   .chat-workspace{grid-template-columns:1fr;position:relative}
+147:   .mobile-history-toggle,.mobile-history-close{display:inline-flex}
+148:   .history-sidebar{display:none;position:absolute;top:0;left:0;right:0;z-index:10;height:540px;box-shadow:0 18px 50px #000c}
+149:   .history-sidebar.history-open{display:flex}
+150:   .task-split-layout,.planner-grid{grid-template-columns:1fr}
+151:   .task-kpi-grid{grid-template-columns:repeat(3,1fr)}
+152:   .task-board-grid{grid-template-columns:repeat(2,1fr)}
+154: @media(max-width:700px){
+155:   .sidebar{position:fixed;left:-270px;transition:left .2s}
+156:   .sidebar-open{left:0}
+157:   .mobile-close,.menu-button{display:block}
+158:   .mobile-overlay{position:fixed;inset:0;background:#0009;z-index:4}
+159:   .topbar{padding:0 15px}
+160:   .content{padding:25px 16px}
+161:   .orb-area{display:none}
+162:   .hero-card{padding:28px 22px}
+163:   .hero-content h2{font-size:31px}
+164:   .module-grid,.status-grid,.task-board-grid,.task-form-grid{grid-template-columns:1fr}
+165:   .task-kpi-grid{grid-template-columns:repeat(2,1fr)}
+166:   .welcome-row h1,.module-page h1{font-size:25px}
+167:   .top-actions{gap:9px}
+168:   .connection{font-size:0}
+169:   .connection>span{width:8px;height:8px}
+170:   .footer{gap:12px;flex-wrap:wrap}
+171:   .chat-panel,.feature-panel{padding:14px}
+172:   .chat-workspace .chat-panel{height:560px}
+173:   .memory-form{flex-direction:column}
+174:   .memory-form .primary-button{align-self:flex-start}
+175:   .task-header-row,.task-toolbar,.scheduler-honest-bar{flex-direction:column;align-items:stretch}
+179: .task-workspace-page{display:grid;gap:16px}
+180: .task-header-row{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+181: .task-header-row .page-description{margin-bottom:0}
+182: .task-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+183: .task-kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+184: .task-kpi-card{display:grid;gap:6px;padding:13px 14px;background:#101a2d;border:1px solid #243550;border-radius:11px;text-align:left;color:#dbe6ff;transition:border-color .15s,back
+185: .task-kpi-card:hover,.task-kpi-card.kpi-active{border-color:#7c6ef0;background:#162440}
+186: .task-kpi-card span{font-size:10px;color:#8fa1bf;text-transform:uppercase;letter-spacing:.05em}
+187: .task-kpi-card strong{font-size:21px;font-weight:700;color:#eff4ff}
+188: .task-kpi-card.kpi-ready strong{color:#7de6be}
+189: .task-kpi-card.kpi-progress strong{color:#a89bff}
+190: .task-kpi-card.kpi-approval strong{color:#ffd07b}
+191: .task-kpi-card.kpi-blocked strong{color:#ff9ba8}
+192: .task-kpi-card.kpi-done strong{color:#6ee7b7}
+194: .scheduler-honest-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 15px;background:#0d1629;border:1px solid #263959;border-radius:11px;color:
+195: .scheduler-honest-main{display:flex;align-items:flex-start;gap:10px}
+196: .scheduler-honest-main>svg{color:#9c8eff;flex-shrink:0;margin-top:2px}
+197: .scheduler-honest-main strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#e6eeff}
+198: .scheduler-honest-main small{display:block;font-size:11px;color:#8fa2c2;margin-top:3px;line-height:1.45}
+199: .scheduler-badge{font-size:9px;padding:2px 7px;border-radius:9px;background:#24214d;color:#c5bcff;border:1px solid #48418c}
+200: .scheduler-counts{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11px;color:#b8c7e2;flex-shrink:0}
+201: .scheduler-counts span{display:inline-flex;align-items:center;gap:5px}
+202: .scheduler-counts .missed-warn{color:#ffb3bc}
+204: .task-notice-banner{display:flex;align-items:center;gap:8px;padding:10px 13px;background:#12352c;border:1px solid #266b59;color:#a5f5d9;border-radius:9px;font-size:12px}
+206: .task-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+207: .task-view-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#0c1425;padding:4px;border:1px solid #233451;border-radius:10px}
+208: .task-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid transparent;border-radius:7px;background:transparent;color:#93a5c4;font-size:12px;font-we
+209: .task-tab:hover{color:#e6eeff;background:#15223b}
+210: .task-tab.active{background:#1c2c4d;border-color:#5349b8;color:#ffffff;font-weight:600}
+212: .task-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+213: .task-search-box{display:flex;align-items:center;gap:7px;background:#0b1425;border:1px solid #2a3d5d;border-radius:8px;padding:6px 10px;color:#8395b4}
+214: .task-search-box input{background:transparent;border:0;outline:0;color:#eaf1ff;font-size:12px;width:185px}
+215: .task-filters select,.task-field select,.detail-edit-form select,.draft-edit-row select,.project-selector-bar select{background:#0b1425;border:1px solid #2a3d5d;border-radius:8px;c
+217: .task-create-panel{background:#101a2d;border:1px solid #2f4368;border-radius:13px;padding:16px;display:grid;gap:14px}
+218: .task-panel-header{display:flex;align-items:center;justify-content:space-between;color:#e8f0ff;font-size:13px}
+219: .task-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+220: .task-field{display:grid;gap:5px}
+221: .task-field.full-span{grid-column:1 / -1}
+222: .task-field label{font-size:11px;color:#9db0cf;font-weight:600}
+223: .task-field input,.task-field textarea{background:#091121;border:1px solid #2a3d5d;border-radius:8px;color:#eaf1ff;padding:8px 10px;font-size:12px;font-family:inherit;outline:0}
+224: .task-field input:focus,.task-field textarea:focus,.task-field select:focus{border-color:#7d6ff0}
+225: .dep-checkbox-list{display:flex;flex-wrap:wrap;gap:7px}
+226: .dep-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;background:#0b1425;border:1px solid #293c5c;border-radius:7px;font-size:11px;color:#c9d8f2;cursor:pointer}
+227: .dep-chip.selected{background:#211f4c;border-color:#7466e5;color:#eef0ff}
+228: .task-form-footer{display:flex;justify-content:flex-end;gap:8px}
+230: .task-split-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.95fr);gap:16px;align-items:start}
+231: .task-list-panel,.task-detail-panel{background:#0e172a;border:1px solid #243654;border-radius:14px;padding:15px;min-height:420px}
+232: .task-list-panel{display:grid;gap:9px;align-content:start}
+233: .task-empty-state{min-height:280px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#8fa2c1;padding:24px}
+234: .task-empty-state>svg{color:#8c7eff;margin-bottom:10px}
+235: .task-empty-state h3{margin:0 0 6px;color:#e6eeff;font-size:15px}
+236: .task-empty-state p{margin:0;font-size:12px;max-width:360px;line-height:1.55}
+238: .task-row-card{padding:12px 14px;border-radius:10px;background:#0a1222;border:1px solid #1f304c;display:grid;gap:6px;cursor:pointer;transition:border-color .15s,background .15s}
+239: .task-row-card:hover{border-color:#3f5682;background:#121e36}
+240: .task-row-card.selected{background:#172544;border-color:#7466e5;box-shadow:inset 3px 0 #8f82ff}
+241: .task-row-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+242: .task-row-title{font-size:13px;font-weight:600;color:#ecf2ff}
+243: .task-row-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px;color:#8496b5}
+244: .task-row-meta span{display:inline-flex;align-items:center;gap:4px}
+245: .task-row-meta code{background:#18233d;color:#c3b8ff;padding:1px 5px;border-radius:4px;font-size:10px}
+247: .task-status-badge,.priority-badge,.risk-badge,.project-tag{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:10px}
+248: .task-status-badge.status-ready,.task-status-badge.status-pending,.task-status-badge.status-planned{background:#14362f;color:#7de6be;border:1px solid #245e4f}
+249: .task-status-badge.status-in_progress,.task-status-badge.status-running,.task-status-badge.status-started{background:#231f4d;color:#c0b6ff;border:1px solid #484094}
+250: .task-status-badge.status-awaiting_approval,.task-status-badge.status-paused_approval,.task-status-badge.status-draft{background:#463113;color:#ffd07b;border:1px solid #7f5a21}
+251: .task-status-badge.status-blocked{background:#3e1d29;color:#ffa7b4;border:1px solid #6e3144}
+252: .task-status-badge.status-completed,.task-status-badge.status-approved{background:#113e30;color:#6ee7b7;border:1px solid #216f56}
+253: .task-status-badge.status-failed,.task-status-badge.status-rejected{background:#4b1b26;color:#ff9ba9;border:1px solid #802d40}
+254: .task-status-badge.status-cancelled,.task-status-badge.status-unavailable{background:#232c3f;color:#9eb0ce;border:1px solid #3c4b68}
+256: .priority-badge.priority-urgent{background:#4f1c29;color:#ff9fab}
+257: .priority-badge.priority-high{background:#452c16;color:#ffc982}
+258: .priority-badge.priority-normal{background:#1a2b49;color:#a9c5ff}
+259: .priority-badge.priority-low{background:#192438;color:#93a6c5}
+260: .risk-badge.approval{background:#4a3214;color:#ffd27f;border:1px solid #805821}
+261: .risk-badge.approved{background:#143b30;color:#7de6be;border:1px solid #246755}
+262: .risk-badge.low{background:#16243d;color:#9db5dc}
+263: .project-tag{background:#1e2348;color:#c2b7ff}
+265: .task-detail-body{display:grid;gap:12px}
+266: .detail-top-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+267: .detail-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+268: .detail-title-row h3{margin:0;font-size:16px;color:#eff4ff;line-height:1.35}
+269: .detail-desc{margin:0;font-size:12px;color:#9eb0cf;line-height:1.6;white-space:pre-wrap}
+270: .detail-edit-form{display:grid;gap:8px;padding:10px;background:#0a1222;border:1px solid #2c4165;border-radius:9px}
+271: .detail-edit-form input{background:#070d19;border:1px solid #3a5078;border-radius:6px;color:#edf3ff;padding:7px 9px;font-size:12px}
+272: .detail-edit-actions{display:flex;gap:6px}
+273: .tiny-btn{padding:5px 9px!important;font-size:11px!important}
+275: .detail-info-box,.detail-approval-box,.detail-history-box{padding:11px 13px;background:#0a1222;border:1px solid #20314e;border-radius:10px;display:grid;gap:5px}
+276: .detail-info-box strong,.detail-history-head strong{display:flex;align-items:center;gap:6px;font-size:11px;color:#dce7ff}
+277: .detail-info-box small,.detail-approval-box small,.muted-note{font-size:11px;color:#8fa2c2;line-height:1.5}
+278: .blocking-list{margin:4px 0 0;padding-left:18px;font-size:11px;color:#ffb0ba}
+279: .detail-approval-box{border-color:#7d5921;background:#1e1912;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+280: .detail-approval-box>div{display:grid;gap:3px;flex:1;min-width:180px}
+281: .detail-approval-box strong{display:flex;align-items:center;gap:6px;font-size:12px;color:#ffd588}
+283: .detail-action-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+284: .inline-confirm{display:inline-flex;gap:6px}
+286: .live-exec-box{padding:12px;background:#091121;border:1px solid #384f79;border-radius:10px;display:grid;gap:9px}
+287: .live-exec-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#e6eeff}
+288: .lifecycle-stage-pill{font-size:10px;padding:2px 8px;border-radius:10px;background:#262154;color:#c8bfff;text-transform:uppercase;font-weight:700}
+289: .lifecycle-stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+290: .step-node{text-align:center;font-size:10px;padding:5px 4px;border-radius:6px;background:#101a2e;border:1px solid #233452;color:#7789a8;text-transform:capitalize}
+291: .step-node.reached{background:#163d33;border-color:#2a7560;color:#8cf2cc;font-weight:600}
+292: .exec-step-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px;background:#0e172a;border:1px solid #223350;border-radius:7px}
+293: .exec-step-row>div{display:grid;gap:3px}
+294: .exec-step-row strong{font-size:11px;color:#dfe9ff}
+295: .exec-step-row small{font-size:10px;color:#8fa2c2}
+296: .verif-box{padding:8px 10px;border-radius:7px;font-size:11px;line-height:1.45}
+297: .verif-box.verif-running{background:#211e47;color:#c8bfff;border:1px solid #484094}
+298: .verif-box.verif-passed{background:#12392e;color:#8af0ca;border:1px solid #256e59}
+299: .verif-box.verif-failed{background:#471c26;color:#ffa7b4;border:1px solid #7d3143}
+301: .detail-history-head{display:flex;align-items:center;justify-content:space-between}
+302: .history-runs-list{display:grid;gap:6px;margin-top:4px}
+303: .history-run-item{padding:8px 10px;background:#0f182c;border:1px solid #223350;border-radius:7px;display:grid;gap:4px}
+304: .history-run-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+305: .history-run-item small{font-size:10px;color:#8ea1c1}
+307: .task-board-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;align-items:start}
+308: .task-board-col{background:#0e172a;border:1px solid #233451;border-radius:12px;padding:11px;display:grid;gap:9px;min-height:320px;align-content:start}
+309: .board-col-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid #1e2e49;font-size:12px;color:#e5eeff}
+310: .board-col-head span{font-size:10px;padding:2px 7px;border-radius:9px;background:#192845;color:#adc2e6}
+311: .board-col-list{display:grid;gap:8px}
+312: .board-empty{font-size:11px;color:#7184a5;text-align:center;padding:24px 8px}
+313: .board-card{display:grid;gap:6px;padding:10px;background:#0a1222;border:1px solid #223350;border-radius:9px;text-align:left;color:#e8f0ff}
+314: .board-card:hover,.board-card.selected{border-color:#7466e5;background:#15223d}
+315: .board-card-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+316: .board-card strong{font-size:12px;line-height:1.35}
+317: .board-card small{font-size:10px;color:#8496b5}
+319: .planner-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr);gap:16px;align-items:start}
+320: .planner-form-panel,.planner-review-panel{max-width:none}
+321: .planner-mode-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+322: .planner-mode-row h3{margin:0}
+323: .planner-mode-toggle{display:inline-flex;background:#0a1222;border:1px solid #283a59;border-radius:8px;padding:2px}
+324: .planner-mode-toggle button{border:0;background:transparent;color:#93a5c4;font-size:11px;padding:5px 10px;border-radius:6px}
+325: .planner-mode-toggle button.active{background:#232054;color:#eceaff;font-weight:600}
+326: .planner-sub{margin:8px 0 14px;font-size:12px;color:#91a3c2}
+327: .planner-stream-status{margin-top:12px;padding:8px 11px;border-radius:8px;background:#0b1425;border:1px solid #283a59;font-size:11px;color:#c9d8f2}
+328: .recent-plans-box{margin-top:18px;border-top:1px solid #21324f;padding-top:14px}
+329: .recent-plans-box h4{margin:0 0 9px;font-size:12px;color:#dce7ff}
+330: .recent-plans-list{display:grid;gap:7px}
+331: .recent-plan-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;background:#0a1222;border:1px solid #20314e;border-radius:8px;text-align:l
+332: .recent-plan-item:hover,.recent-plan-item.active{border-color:#7466e5;background:#15223d}
+333: .recent-plan-item strong{display:block;font-size:12px}
+334: .recent-plan-item small{font-size:10px;color:#8496b5}
+336: .plan-review-content{display:grid;gap:12px}
+337: .plan-review-header h3{margin:8px 0 4px;font-size:16px;color:#f0f5ff}
+338: .plan-outcome{margin:0;font-size:12px;color:#9bb0d1}
+339: .plan-meta-pills{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#b8c8e4}
+340: .plan-meta-pills span{padding:4px 9px;background:#0b1425;border:1px solid #243654;border-radius:7px}
+341: .plan-warning-box{padding:10px 12px;background:#281e12;border:1px solid #805921;border-radius:9px;font-size:11px;color:#ffd68a}
+342: .plan-warning-box strong{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+343: .plan-warning-box ul,.plan-risks-box ul{margin:4px 0 0;padding-left:18px}
+344: .plan-risks-box{padding:10px 12px;background:#0c1528;border:1px solid #283b5d;border-radius:9px;font-size:11px;color:#b6c6e2}
+345: .plan-tasks-review-list{display:grid;gap:9px;max-height:460px;overflow-y:auto;padding-right:4px}
+346: .plan-draft-task{padding:11px 12px;background:#0a1222;border:1px solid #223454;border-radius:9px;display:grid;gap:6px}
+347: .plan-draft-task.removed{opacity:.45;border-style:dashed}
+348: .plan-draft-task-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+349: .draft-key{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;background:#262154;color:#cbc2ff}
+350: .draft-phase{font-size:10px;color:#90a4c7;margin-right:auto}
+351: .draft-edit-row{display:flex;gap:7px}
+352: .draft-edit-row input{flex:1;min-width:0;background:#070d19;border:1px solid #32476d;border-radius:6px;color:#ecf2ff;padding:6px 8px;font-size:12px}
+353: .plan-draft-task p{margin:0;font-size:11px;color:#93a6c5;line-height:1.5}
+354: .draft-task-meta{display:flex;flex-wrap:wrap;gap:10px;font-size:10px;color:#8296b7}
+355: .plan-approval-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #21324f}
+357: .project-view-wrap{display:grid;gap:14px}
+358: .project-selector-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+359: .project-summary-panel{max-width:none;display:grid;gap:16px}
+360: .project-summary-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+361: .project-summary-top h3{margin:0 0 4px;font-size:18px;color:#f0f5ff}
+362: .project-progress-box{min-width:210px;display:grid;gap:5px;padding:11px 13px;background:#0a1222;border:1px solid #243654;border-radius:10px}
+363: .project-progress-box span{font-size:10px;color:#8da0bf;text-transform:uppercase}
+364: .project-progress-box strong{font-size:20px;color:#7de6be}
+365: .progress-track{height:7px;background:#1a2843;border-radius:99px;overflow:hidden}
+366: .progress-fill{height:100%;background:linear-gradient(90deg,#7565e9,#48d7a0);border-radius:99px;transition:width .25s}
+367: .next-action-card{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:13px 15px;background:#15203d;border:1px solid #493f94;border-radius:
+368: .next-action-card>div{display:grid;gap:4px}
+369: .next-action-card strong{font-size:14px;color:#f0f5ff}
+370: .next-action-card small{font-size:11px;color:#a5b7d6}
+371: .project-phases-grid{display:grid;gap:12px}
+372: .phase-group-card{padding:12px;background:#0a1222;border:1px solid #223453;border-radius:10px;display:grid;gap:8px}
+373: .phase-group-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#dce7ff}
+374: .phase-group-head span{font-size:10px;color:#879ab8}
+375: .phase-task-items{display:grid;gap:6px}
+376: .phase-task-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;background:#101a2e;border:1px solid #233452;border-radius:8px;color:#e6eeff;
+377: .phase-task-btn:hover{border-color:#7466e5}
+380: .tabular-nums{font-variant-numeric:tabular-nums}
+381: .proactive-page{display:grid;gap:14px}
+382: .proactive-header-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+383: .proactive-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+384: .proactive-stack{display:grid;gap:14px}
+385: .proactive-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+386: .proactive-page .feature-panel{max-width:none}
+388: .focus-sticky-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#13203b;border:1px solid #594cd1;border-radius:
+389: .focus-sticky-info{display:flex;align-items:center;gap:10px;color:#edf3ff}
+390: .focus-sticky-info>div{display:grid;gap:2px}
+391: .focus-sticky-info strong{font-size:13px}
+392: .focus-sticky-info span{font-size:11px;color:#9eb2d4}
+393: .focus-sticky-actions{display:flex;align-items:center;gap:8px}
+395: .briefing-hero-card{display:grid;gap:14px}
+396: .briefing-summary-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+397: .briefing-summary-head h2{margin:6px 0 4px;font-size:17px;line-height:1.4;color:#f1f5ff}
+398: .risk-badge-text{font-size:12px;font-weight:700;padding:5px 10px;border-radius:7px;white-space:nowrap}
+399: .risk-badge-text.risk-low{background:#12392e;color:#7fe8c0;border:1px solid #246a56}
+400: .risk-badge-text.risk-moderate{background:#453013;color:#ffd07b;border:1px solid #7d5721}
+401: .risk-badge-text.risk-high{background:#4b1b26;color:#ff9fab;border:1px solid #822e42}
+403: .next-best-action-panel{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-color:#4b4099;background:#111b33}
+404: .nba-content{display:grid;gap:4px;flex:1;min-width:240px}
+405: .nba-content h3{margin:4px 0 0;font-size:16px;color:#f0f5ff}
+406: .nba-content p{margin:0;font-size:12px;color:#a9bbd9}
+407: .nba-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+409: .panel-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+410: .panel-section-head h3,.proactive-page h4{margin:0;display:flex;align-items:center;gap:6px;font-size:14px;color:#eaf1ff}
+412: .priority-list,.project-health-list,.suggestions-list,.notifications-list{display:grid;gap:9px}
+413: .priority-row-card,.project-health-card,.suggestion-card,.notification-row{padding:11px 12px;background:#0a1222;border:1px solid #223350;border-radius:9px;display:grid;gap:6px}
+414: .priority-row-card{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+415: .priority-row-main{display:grid;gap:3px;min-width:0}
+416: .priority-rank-line{display:flex;align-items:center;gap:7px;font-size:13px;color:#eef3ff}
+417: .rank-num{font-weight:700;color:#a89cff}
+418: .meta-line{font-size:11px;color:#93a6c5;line-height:1.45}
+419: .reason-text{font-size:11px;color:#b8c7e2;line-height:1.45}
+421: .ph-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+422: .ph-top strong{font-size:13px;color:#eef3ff}
+423: .health-label{font-size:11px;font-weight:700}
+424: .health-good{color:#78e6bc}
+425: .health-mod{color:#ffd07b}
+426: .health-high{color:#ff9fab}
+427: .health-muted{color:#91a4c4}
+429: .plain-data-list,.risk-alert-list{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+430: .plain-data-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;background:#0a1222;border:1px solid #1f2f4b;border-radius:8px;font-size:
+431: .plain-data-list li span{font-size:11px;color:#94a7c6}
+432: .risk-alert-list li{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;background:#0a1222;border:1px solid #352936;border-radius:8px;font-size:12px;color:#eef3ff}
+433: .risk-alert-list li svg{flex-shrink:0;margin-top:2px;color:#ffd07b}
+434: .risk-alert-list li small{display:block;font-size:11px;color:#9fb0ce;margin-top:2px}
+436: .suggestion-card{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+437: .suggestion-main{flex:1;min-width:240px;display:grid;gap:4px}
+438: .suggestion-main p{margin:0;font-size:12px;color:#d0dcf0}
+439: .suggestion-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+440: .suggestion-evidence{margin:6px 0 0;padding:8px;background:#060c18;border:1px solid #1e2d48;border-radius:7px;font-size:10px;max-height:140px;overflow:auto;color:#a9bddf}
+441: .kb-suggestions-block{margin-top:14px;padding-top:12px;border-top:1px solid #20314e;display:grid;gap:8px}
+443: .focus-active-card{display:grid;gap:10px}
+444: .focus-active-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+445: .focus-active-head h2{margin:4px 0 0;font-size:20px;color:#f1f5ff}
+446: .focus-clock{font-size:32px;font-weight:700;color:#96f2cf;text-align:right;line-height:1.1}
+447: .focus-clock small{display:block;font-size:11px;font-weight:500;color:#8fa2c2;margin-top:3px}
+449: .review-checkbox-list{display:grid;gap:7px;margin-top:8px}
+450: .review-check-item{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;background:#0a1222;border:1px solid #1f2f4b;border-radius:8px;font-size:12px;color:#e5eeff;cursor:po
+451: .review-check-item input{margin-top:2px;accent-color:#7466e5}
+453: .notification-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+454: .notification-row.unread{border-color:#5347bd;background:#0f1930}
+455: .notification-row p{margin:3px 0;font-size:12px;color:#c7d6ee}
+457: @media (max-width: 900px){
+458:   .proactive-two-col{grid-template-columns:1fr}
+
+
+### FILE: frontend/src/main.tsx
+LINES: 10
+--- COMPONENTS / NAVIGATION / INTERACTIONS ---
+
+
+### FILE: frontend/vite.config.ts
+LINES: 2024
+
+
+### FRONTEND SOURCE FILE INVENTORY
+frontend/src/App.css (2891 bytes)
+frontend/src/App.tsx (86487 bytes)
+frontend/src/assets/hero.png (13057 bytes)
+frontend/src/assets/react.svg (4126 bytes)
+frontend/src/assets/vite.svg (8709 bytes)
+frontend/src/components/ProactiveDashboard.tsx (58201 bytes)
+frontend/src/components/TaskWorkspace.tsx (71752 bytes)
+frontend/src/hooks/README.md (322 bytes)
+frontend/src/hooks/useBrowserVoice.ts (8435 bytes)
+frontend/src/hooks/useWakeWord.ts (7436 bytes)
+frontend/src/index.css (44519 bytes)
+frontend/src/main.tsx (230 bytes)
+frontend/src/utils/chatStream.ts (32963 bytes)
+frontend/src/vite-env.d.ts (163 bytes)
+
+
+### TEST INVENTORY
+tests/__pycache__/test_p6_5_task_intelligence.cpython-314.pyc
+tests/test_desktop_agent.py
+tests/test_frontend_streaming_utils.ts
+tests/test_p0_security_and_reliability.py
+tests/test_p1_streaming_and_conversations.py
+tests/test_p4_2_windows_agent_bridge.py
+tests/test_p4_agent_tools_and_orchestration.py
+tests/test_p6_2_advanced_research.py
+tests/test_p6_4_personal_intelligence.py
+tests/test_p6_5_task_intelligence.py
+tests/test_p6_6_proactive_intelligence.py
+tests/test_p6_7_full_integration_audit.py
+tests/test_p6_live_search_and_reader.py

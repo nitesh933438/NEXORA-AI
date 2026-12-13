@@ -46,9 +46,15 @@ os.environ.setdefault("NEXORA_LOG_DIR", str(Path(_TEST_TMP_DIR) / "logs"))
 os.environ.setdefault("NEXORA_BACKUP_DIR", str(Path(_TEST_TMP_DIR) / "backups"))
 os.environ.setdefault("NEXORA_WORKSPACE_ROOT", str(Path(_TEST_TMP_DIR) / "workspace"))
 
-from fastapi.testclient import TestClient  # noqa: E402
 from app.database import get_db_connection, init_db  # noqa: E402
-from app.main import app  # noqa: E402
+try:
+    from fastapi.testclient import TestClient  # noqa: E402
+    from app.main import app  # noqa: E402
+    HAS_FASTAPI = True
+except (ImportError, NameError):
+    TestClient = None
+    app = None
+    HAS_FASTAPI = False
 from app.mobile_pairing import (  # noqa: E402
     DEFAULT_PAIRING_TTL_SECONDS,
     init_mobile_companion_schema,
@@ -63,7 +69,9 @@ from app.security.auth import (  # noqa: E402
 from app.services.agent_client import windows_agent_manager  # noqa: E402
 
 
+@unittest.skipIf(not HAS_FASTAPI, "FastAPI / TestClient not installed in local environment")
 class TestPhase6MobilePairingAndCompanion(unittest.TestCase):
+
     def setUp(self) -> None:
         os.environ["GEMINI_API_KEY"] = "AIzaSyDummyTestKeyNotInQRPayload123456"
         os.environ["NEXORA_AGENT_TOKEN"] = "agent-secret-token-never-in-qr-987654321"

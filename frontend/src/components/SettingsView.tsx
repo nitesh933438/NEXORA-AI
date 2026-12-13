@@ -40,8 +40,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button type="button" className="secondary-button" onClick={() => saveApiSettings("")} style={{ marginTop: 0 }}>
             Reset to Integrated (Port 3000)
           </button>
-          <button type="button" className="secondary-button" onClick={() => saveApiSettings("http://127.0.0.1:8001")} style={{ marginTop: 0 }}>
-            Set to Local (127.0.0.1:8001)
+          <button type="button" className="secondary-button" onClick={() => saveApiSettings("http://127.0.0.1:8000")} style={{ marginTop: 0 }}>
+            Set to Local (127.0.0.1:8000)
           </button>
         </div>
         {settingsSaved && (

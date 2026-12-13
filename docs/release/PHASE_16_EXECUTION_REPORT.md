@@ -46,6 +46,8 @@ cd C:\path\to\NEXORA-AI
 
 # 1. Full Build (Both NSIS Installer + Portable Executable) — Recommended
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
+# Or explicitly:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -Mode all -IncludeBackend
 
 # 2. Or Portable Executable Only
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -PortableOnly
@@ -83,15 +85,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -InstallDep
 # Navigate to repository root
 cd C:\path\to\NEXORA-AI
 
-# Option A: Unsigned APK for immediate device sideloading & testing
+# Option A: Zero-Keystore Debug APK (Recommended for beginners & quick testing)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug
+
+# Option B: Unsigned APK for evaluation & testing (-AllowUnsigned)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned
 
-# Option B: Signed Production APK (Owner Keystore)
+# Option C: Signed Production APK (Owner Keystore)
 $env:NEXORA_KEYSTORE_PATH = "C:\Users\<user>\.android\nexora-release.jks"
 $env:NEXORA_KEYSTORE_PASSWORD = "your-keystore-password"
 $env:NEXORA_KEY_ALIAS = "nexora"
 $env:NEXORA_KEY_PASSWORD = "your-key-password"
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk
+# (or with release alias: .\scripts\build-android.ps1 -Target release)
 
 # Option C: Google Play App Bundle (.aab)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target bundle

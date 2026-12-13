@@ -61,16 +61,23 @@ The script `scripts/build-windows.ps1` builds the complete self-contained Window
 ```powershell
 cd C:\path\to\NEXORA-AI
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
+
+# Or with explicit parameters:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -Mode all -IncludeBackend
 ```
 
 #### Optional: Portable Executable Only (Zero-Install Standalone)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -PortableOnly
+# Or:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -Mode portable
 ```
 
 #### Optional: NSIS Setup Installer Only (Setup Wizard)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -InstallerOnly
+# Or:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -Mode nsis
 ```
 
 #### Optional: Force Clean Reinstallation of Dependencies Before Building
@@ -104,13 +111,18 @@ The script `scripts/build-android.ps1` compiles the Android companion app using 
 
 ### Exact Android Build Commands
 
-#### Option A: Unsigned APK (For Immediate Developer Testing / Emulator)
+#### Option A: Zero-Keystore Debug APK (Recommended for Beginners & Immediate Testing)
 ```powershell
 cd C:\path\to\NEXORA-AI
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug
+```
+
+#### Option B: Unsigned Evaluation Release APK (R8/Minified Testing Without Keystore)
+```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned
 ```
 
-#### Option B: Signed Production Release APK (Owner Keystore)
+#### Option C: Signed Production Release APK (Owner Keystore)
 ```powershell
 $env:NEXORA_KEYSTORE_PATH = "C:\Users\<user>\.android\nexora-release.jks"
 $env:NEXORA_KEYSTORE_PASSWORD = "your-keystore-password"
@@ -118,14 +130,16 @@ $env:NEXORA_KEY_ALIAS = "nexora"
 $env:NEXORA_KEY_PASSWORD = "your-key-password"
 
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk
+# Or with release alias:
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target release
 ```
 
-#### Option C: Production Android App Bundle (.aab for Google Play)
+#### Option D: Production Android App Bundle (.aab for Google Play)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target bundle
 ```
 
-#### Option D: Build Both APK and AAB with Unit Tests
+#### Option E: Build Both APK and AAB with Unit Tests
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target all -RunUnitTests
 ```
@@ -134,7 +148,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target all
 
 | Artifact | Location | Type / Size | Description |
 |---|---|---|---|
-| **Release APK** | `android-app\app\build\outputs\apk\release\app-release.apk` | Android APK (~18–25 MB) | Sideloadable application for Android 8.0+ (API 26–36). |
+| **Debug APK** | `android-app\app\build\outputs\apk\debug\app-debug.apk` | Android APK (~18–25 MB) | Debug build signed with standard auto-generated debug key. |
+| **Unsigned Evaluation APK** | `android-app\app\build\outputs\apk\release\app-release-unsigned.apk` | Android APK (~18–25 MB) | Unsigned R8-optimized APK for developer testing. |
+| **Signed Release APK** | `android-app\app\build\outputs\apk\release\app-release.apk` | Android APK (~18–25 MB) | Signed production package for Android 8.0+ (API 26–36). |
 | **Release Bundle** | `android-app\app\build\outputs\bundle\release\app-release.aab` | Android Bundle (~15–20 MB) | Publishing format for Google Play distribution. |
 | **Android Manifest** | `android-app\app\build\outputs\android-build-manifest.json` | JSON Manifest (~1 KB) | Checksums, signing mode, and version metadata. |
 | **Build Log** | `android-app\app\build\outputs\android-build.log` | Text Log | Detailed Gradle task execution log. |
@@ -146,7 +162,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target all
 Before distributing or testing generated builds, execute the full verification suite:
 
 ```powershell
+# Pre-build source & test verification (source, 133 backend tests, 14 desktop tests, frontend lint & build):
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1
+
+# Post-build binary verification (verifies compiled Windows EXE and Android APK are physically present):
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1 -RequireBinaries
 ```
 
 ### Verification Gates Matrix
@@ -167,7 +187,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1
 
 [3/5] Running Desktop Security & Lifecycle tests...
   [PASS] Desktop Packaging Exclusion Security Verification
-  [PASS] Desktop Security & Packaging Tests (13 tests via Node.js/Bun)
+  [PASS] Desktop Security & Packaging Tests (14 tests via Node.js/Bun)
 
 [4/5] Running Frontend TypeScript, Lint & DSP tests...
   [PASS] Frontend Lint Check (oxlint: zero warnings, zero errors)

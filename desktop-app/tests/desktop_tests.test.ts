@@ -7,6 +7,9 @@ import {
   CrashTracker,
   createIpcListenerSubscription,
   isCurrentBackendProcess,
+  ALLOWED_INVOKE_CHANNELS,
+  ALLOWED_SEND_CHANNELS,
+  ALLOWED_EVENT_CHANNELS,
   isTrustedIpcRequest,
   auditPackagedDirectoryForSensitiveFiles,
   evaluateMediaPermissionRequest,
@@ -385,3 +388,25 @@ test('Desktop Lifecycle - Backend restart waits for process-tree shutdown and qu
   assert.match(quitHandler, /\.finally\(\(\) => \{/);
   assert.match(quitHandler, /isQuitFinalizing = true;\s*app\.quit\(\)/);
 });
+
+test('Desktop Security - Sandboxed Preload Script Isolation and Channel Parity', () => {
+  const desktopRoot = resolveDesktopRoot();
+  const preloadSource = fs.readFileSync(path.join(desktopRoot, 'src', 'preload.ts'), 'utf-8');
+
+  // Verify preload has NO relative runtime imports/requires that break under Electron sandbox: true
+  assert.doesNotMatch(preloadSource, /from\s+['"]\.\//);
+  assert.doesNotMatch(preloadSource, /require\s*\(\s*['"]\.\//);
+
+  // Extract channel arrays from preload.ts source
+  const extractChannels = (varName: string): string[] => {
+    const match = preloadSource.match(new RegExp(`export const ${varName}:[^\\[]*\\[([\\s\\S]*?)\\];`));
+    assert.ok(match, `Could not find ${varName} in preload.ts`);
+    return Array.from(match[1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
+  };
+
+  assert.deepStrictEqual(extractChannels('ALLOWED_INVOKE_CHANNELS'), ALLOWED_INVOKE_CHANNELS);
+  assert.deepStrictEqual(extractChannels('ALLOWED_SEND_CHANNELS'), ALLOWED_SEND_CHANNELS);
+  assert.deepStrictEqual(extractChannels('ALLOWED_EVENT_CHANNELS'), ALLOWED_EVENT_CHANNELS);
+});
+
+

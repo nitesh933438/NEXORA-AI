@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import com.nexora.ai.NexoraApplication
 import com.nexora.ai.data.api.ApiClient
@@ -51,6 +52,7 @@ fun PcDiscoveryScreen(navController: NavController) {
             discoveryError = "Network Service Discovery (NSD) is not available on this device."
             return
         }
+        val mainExecutor = ContextCompat.getMainExecutor(context)
         discoveredPcs = emptyList()
         discoveryError = null
         isSearching = true
@@ -79,8 +81,10 @@ fun PcDiscoveryScreen(navController: NavController) {
                                 secureEndpoint = endpoint,
                                 hostname = resolvedInfo.host?.hostName ?: host
                             )
-                            if (discoveredPcs.none { it.host == host }) {
-                                discoveredPcs = discoveredPcs + pc
+                            mainExecutor.execute {
+                                if (discoveredPcs.none { it.host == host }) {
+                                    discoveredPcs = discoveredPcs + pc
+                                }
                             }
                         }
                     })
@@ -88,22 +92,35 @@ fun PcDiscoveryScreen(navController: NavController) {
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                discoveredPcs = discoveredPcs.filter { !it.serviceName.equals(serviceInfo.serviceName, ignoreCase = true) }
+                val serviceName = serviceInfo.serviceName
+                mainExecutor.execute {
+                    discoveredPcs = discoveredPcs.filter { !it.serviceName.equals(serviceName, ignoreCase = true) }
+                }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
-                isSearching = false
+                mainExecutor.execute {
+                    isSearching = false
+                }
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                discoveryError = "Discovery start failed (error code $errorCode)."
-                isSearching = false
-                nsdManager.stopServiceDiscovery(this)
+                mainExecutor.execute {
+                    discoveryError = "Discovery start failed (error code $errorCode)."
+                    isSearching = false
+                }
+                try {
+                    nsdManager.stopServiceDiscovery(this)
+                } catch (_: Exception) {}
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                isSearching = false
-                nsdManager.stopServiceDiscovery(this)
+                mainExecutor.execute {
+                    isSearching = false
+                }
+                try {
+                    nsdManager.stopServiceDiscovery(this)
+                } catch (_: Exception) {}
             }
         }
 

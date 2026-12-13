@@ -46,8 +46,8 @@ function readBackendEnvPort(): string | null {
   return null
 }
 
-export const DEFAULT_FASTAPI_PORT = 8001
-export const DEFAULT_FASTAPI_PROXY_TARGET = 'http://127.0.0.1:8001'
+export const DEFAULT_FASTAPI_PORT = 8000
+export const DEFAULT_FASTAPI_PROXY_TARGET = 'http://127.0.0.1:8000'
 
 export function isLegacyViteApiEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = (env.NEXORA_USE_LEGACY_VITE_API || '').trim().toLowerCase()
@@ -3119,6 +3119,7 @@ export function buildNexoraProxyConfig(
 
 // https://vite.dev/config/
 export default defineConfig({
+  root: __dirname,
   // Relative asset URLs are required when Electron loads the production UI via file://.
   // They also resolve correctly from the backend's root-served frontend.
   base: './',

@@ -16,6 +16,9 @@
 
 [CmdletBinding()]
 param(
+    [ValidateSet("all", "nsis", "portable")]
+    [string]$Mode = "all",
+    [switch]$IncludeBackend,
     [switch]$SkipBackendCompile,
     [switch]$PortableOnly,
     [switch]$InstallerOnly,
@@ -23,6 +26,9 @@ param(
     [switch]$SkipTests,
     [string]$OutputDir = ""
 )
+
+if ($Mode -eq "portable") { $PortableOnly = $true }
+if ($Mode -eq "nsis") { $InstallerOnly = $true }
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -61,8 +67,8 @@ Log-Message "[SAFETY] User data safety verified: %APPDATA%\NEXORA AI and user da
 Log-Message "[SAFETY] NSIS uninstaller safety: deleteAppDataOnUninstall is set to false in desktop-app/package.json." "INFO" Green
 
 # 1. OS check
-$IsWindows = ($env:OS -eq "Windows_NT" -or [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
-if (-not $IsWindows) {
+$RunningOnWindows = ($env:OS -eq "Windows_NT" -or [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+if (-not $RunningOnWindows) {
     Log-Message "WARNING: This script is designed for native execution on Windows 10/11 x64." "WARN" Yellow
     Log-Message "Current Platform: $([System.Environment]::OSVersion.Platform)" "WARN" Yellow
     Log-Message "electron-builder Windows targets require Windows host or Wine." "WARN" Yellow
@@ -283,17 +289,19 @@ try {
 Log-Message "`n[7/7] Generating Windows packages via electron-builder..." "STEP" Yellow
 Push-Location $DesktopDir
 try {
-    $BuildArgs = @("--win", "--publish", "never", "--config.directories.output=$OutputDir")
+    $BuildArgs = @("--win")
 
     if ($PortableOnly) {
-        $BuildArgs += @("--target", "portable")
-        Log-Message "  Target: Portable Executable only" "INFO" Cyan
+        $BuildArgs += "portable"
+        Log-Message "  Target: Portable Executable only (x64)" "INFO" Cyan
     } elseif ($InstallerOnly) {
-        $BuildArgs += @("--target", "nsis")
-        Log-Message "  Target: NSIS Setup Installer only" "INFO" Cyan
+        $BuildArgs += "nsis"
+        Log-Message "  Target: NSIS Setup Installer only (x64)" "INFO" Cyan
     } else {
         Log-Message "  Target: NSIS Setup Installer + Portable Executable (x64)" "INFO" Cyan
     }
+
+    $BuildArgs += @("--x64", "--publish", "never", "--config.directories.output=$OutputDir")
 
     npx electron-builder @BuildArgs
 
@@ -321,9 +329,15 @@ if (Test-Path $OutputDir) {
         Log-Message "  * $($art.Name) ($sizeMb MB)" "ARTIFACT" Cyan
         Log-Message "    SHA-256: $hash" "HASH" DarkGray
 
+        $relPath = if ($art.FullName.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $art.FullName.Substring($RepoRoot.Length).TrimStart('\', '/')
+        } else {
+            $art.FullName
+        }
+
         $ManifestArtifacts += @{
             filename = $art.Name
-            relative_path = $art.FullName.Substring($RepoRoot.Length).TrimStart('\', '/')
+            relative_path = $relPath
             size_bytes = $art.Length
             size_mb = $sizeMb
             sha256 = $hash

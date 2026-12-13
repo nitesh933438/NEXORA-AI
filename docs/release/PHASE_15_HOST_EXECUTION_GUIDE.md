@@ -109,13 +109,18 @@ The Gradle build file (`android-app/app/build.gradle.kts`) implements a strict f
 
 ### Exact Host Commands
 
-#### Option A: Unsigned Release APK (For Immediate Device Sideloading / Testing)
+#### Option A: Zero-Keystore Debug APK (Recommended for Quick Developer Testing)
 ```powershell
 cd C:\path\to\NEXORA-AI
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug
+```
+
+#### Option B: Unsigned Release APK (Evaluation / Emulator Testing Without Keystore)
+```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned
 ```
 
-#### Option B: Signed Production Release APK (Owner Keystore)
+#### Option C: Signed Production Release APK (Owner Keystore)
 Set the owner keystore environment variables in PowerShell, then execute:
 ```powershell
 $env:NEXORA_KEYSTORE_PATH = "C:\Users\<user>\.android\nexora-release.jks"
@@ -126,12 +131,12 @@ $env:NEXORA_KEY_PASSWORD = "your-key-password"
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk
 ```
 
-#### Option C: Production Android App Bundle (.aab for Google Play)
+#### Option D: Production Android App Bundle (.aab for Google Play)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target bundle
 ```
 
-#### Option D: Build Both APK and AAB with Unit Tests
+#### Option E: Build Both APK and AAB with Unit Tests
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target all -RunUnitTests
 ```
@@ -140,7 +145,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target all
 
 | Artifact | Location | Type | Description |
 |---|---|---|---|
-| **Release APK** | `android-app\app\build\outputs\apk\release\app-release.apk` | Android Application (~18–25 MB) | Sideloadable APK for Android 8.0+ (API 26–36). |
+| **Debug APK** | `android-app\app\build\outputs\apk\debug\app-debug.apk` | Android APK (~18–25 MB) | Debug build signed with standard auto-generated debug key. |
+| **Unsigned Evaluation APK** | `android-app\app\build\outputs\apk\release\app-release-unsigned.apk` | Android APK (~18–25 MB) | Unsigned R8-optimized APK for evaluation testing. |
+| **Signed Release APK** | `android-app\app\build\outputs\apk\release\app-release.apk` | Android Application (~18–25 MB) | Sideloadable signed APK for Android 8.0+ (API 26–36). |
 | **Release Bundle** | `android-app\app\build\outputs\bundle\release\app-release.aab` | Android App Bundle (~15–20 MB) | Optimized publishing format for Google Play. |
 | **Android Manifest** | `android-app\app\build\outputs\android-build-manifest.json` | JSON Manifest | SHA-256 checksums and build metadata. |
 
@@ -218,8 +225,9 @@ Choose one of the following methods:
 
 ### Valid Model Selection
 The backend is configured to use supported Gemini model aliases:
-- Primary Text & Multi-turn Reasoning: `gemini-2.5-flash`
-- Fallback & High-Throughput: `gemini-1.5-flash`
+- Primary Multi-turn Reasoning: `gemini-4-hydrogen`
+- Fast & High-Throughput: `gemini-3.5-flash-lite`
+- Fallback Tiers: `gemini-3.8-flash`, `gemini-4-carbon`
 
 Connectivity verification: When a valid key is provided, the backend validates real connectivity against the Gemini API endpoint. If the key is missing or quota is exhausted, user-friendly error banners and guidance are displayed without crashing the UI.
 

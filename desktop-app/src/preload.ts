@@ -1,10 +1,51 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import {
-  isAllowedEventChannel,
-  isAllowedInvokeChannel,
-  isAllowedSendChannel,
-  createIpcListenerSubscription,
-} from './security.js';
+
+export const ALLOWED_INVOKE_CHANNELS: readonly string[] = [
+  'nexora:backend-status',
+  'nexora:restart-backend',
+  'nexora:get-app-version',
+  'nexora:open-external-url',
+  'nexora:get-mic-permission-status',
+  'nexora:show-desktop-notification',
+  'nexora:cancel-desktop-notification',
+];
+
+export const ALLOWED_SEND_CHANNELS: readonly string[] = [
+  'nexora:window-minimize',
+  'nexora:window-maximize',
+  'nexora:window-close',
+];
+
+export const ALLOWED_EVENT_CHANNELS: readonly string[] = [
+  'nexora:backend-status-changed',
+  'nexora:window-visibility-changed',
+];
+
+function isAllowedInvokeChannel(channel: string): boolean {
+  return typeof channel === 'string' && ALLOWED_INVOKE_CHANNELS.includes(channel);
+}
+
+function isAllowedSendChannel(channel: string): boolean {
+  return typeof channel === 'string' && ALLOWED_SEND_CHANNELS.includes(channel);
+}
+
+function isAllowedEventChannel(channel: string): boolean {
+  return typeof channel === 'string' && ALLOWED_EVENT_CHANNELS.includes(channel);
+}
+
+function createIpcListenerSubscription<T extends (...args: any[]) => void>(
+  subscribe: (listener: T) => void,
+  unsubscribe: (listener: T) => void,
+  listener: T,
+): () => void {
+  let active = true;
+  subscribe(listener);
+  return () => {
+    if (!active) return;
+    active = false;
+    unsubscribe(listener);
+  };
+}
 
 contextBridge.exposeInMainWorld('nexoraAPI', {
   invoke: async (channel: string, ...args: unknown[]) => {
@@ -31,3 +72,4 @@ contextBridge.exposeInMainWorld('nexoraAPI', {
     );
   },
 });
+

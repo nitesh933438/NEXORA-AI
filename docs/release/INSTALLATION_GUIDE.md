@@ -34,7 +34,11 @@ If you have the source package on a Windows machine:
 2. Ensure Node.js (>=20) and Python (>=3.11) are in your PATH.
 3. Run the one-command build script:
    ```powershell
+   # Standard production build (builds installer and portable with backend):
    .\scripts\build-windows.ps1
+
+   # Or with explicit parameters:
+   .\scripts\build-windows.ps1 -Mode all -IncludeBackend
    ```
 4. The compiled installer and portable executable will be placed in `desktop-app/release-builds/`.
 
@@ -59,13 +63,20 @@ If you have the source package with Android SDK installed:
 2. Ensure `ANDROID_HOME` points to your Android SDK and JDK 17 is installed.
 3. Run:
    ```powershell
+   # For beginner zero-keystore Debug APK (Recommended):
+   .\scripts\build-android.ps1 -Target debug
+
+   # For local unsigned release evaluation (no keystore needed):
+   .\scripts\build-android.ps1 -Target apk -AllowUnsigned
+
    # If you have your release signing keystore configured:
    .\scripts\build-android.ps1 -Target apk
-
-   # For local unsigned testing:
-   .\scripts\build-android.ps1 -Target apk -AllowUnsigned
+   # (or: .\scripts\build-android.ps1 -Target release)
    ```
-4. The generated APK will be at `android-app/app/build/outputs/apk/release/app-release.apk`.
+4. The generated APK will be placed in:
+   - Debug: `android-app/app/build/outputs/apk/debug/app-debug.apk`
+   - Unsigned: `android-app/app/build/outputs/apk/release/app-release-unsigned.apk`
+   - Signed: `android-app/app/build/outputs/apk/release/app-release.apk`
 
 ### Pairing Android with Windows Desktop
 1. Ensure both your Windows PC and Android phone are connected to the same local Wi-Fi or LAN.

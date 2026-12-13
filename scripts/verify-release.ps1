@@ -5,14 +5,15 @@
     Runs the full reproducible verification matrix across all platforms:
     1. Secret hygiene scan (verifies no .env, .pem, .key, .p12, .jks, or hardcoded secrets).
     2. Python compilation and targeted backend regression test suite (133 tests).
-    3. Electron desktop security test suite (13 tests).
+    3. Electron desktop security test suite (14 tests).
     4. Frontend TypeScript build, production Vite compile, oxlint verification, and DSP voice tests.
     5. Release manifest, audit report, and package integrity verification.
 #>
 
 [CmdletBinding()]
 param(
-    [switch]$FullPythonSuite
+    [switch]$FullPythonSuite,
+    [switch]$RequireBinaries
 )
 
 $ErrorActionPreference = "Stop"
@@ -113,7 +114,7 @@ try {
     if (Get-Command "bun" -ErrorAction SilentlyContinue) {
         $desktopOutput = bun test desktop-app/tests/desktop_tests.test.ts 2>&1
         $desktopPassed = ($LASTEXITCODE -eq 0)
-        Report-Check "Desktop Security & Packaging Tests (13 tests via Bun)" $desktopPassed
+        Report-Check "Desktop Security & Packaging Tests (14 tests via Bun)" $desktopPassed
     } else {
         # Ensure desktop TypeScript is compiled before running node --test
         $desktopDistTest = Join-Path $DesktopDir "dist/tests/desktop_tests.test.js"
@@ -125,7 +126,7 @@ try {
         if (Test-Path $desktopDistTest) {
             $desktopOutput = node --test $desktopDistTest 2>&1
             $desktopPassed = ($LASTEXITCODE -eq 0)
-            Report-Check "Desktop Security & Packaging Tests (13 tests via Node.js)" $desktopPassed
+            Report-Check "Desktop Security & Packaging Tests (14 tests via Node.js)" $desktopPassed
         } else {
             Report-Check "Desktop Security & Packaging Tests" $false "Compiled test file missing: $desktopDistTest"
         }
@@ -189,6 +190,22 @@ foreach ($doc in $RequiredDocs) {
 $ZipPkg = Join-Path $RepoRoot "NEXORA-AI-FINAL-RELEASE-SOURCE.zip"
 Report-Check "Clean Source Package: NEXORA-AI-FINAL-RELEASE-SOURCE.zip" (Test-Path $ZipPkg) `
     "Package size: $(if (Test-Path $ZipPkg) { [Math]::Round((Get-Item $ZipPkg).Length / 1MB, 2).ToString() + ' MB' } else { 'missing' })"
+
+if ($RequireBinaries) {
+    Write-Host "`n[5b] Verifying compiled host binaries (-RequireBinaries)..." -ForegroundColor Yellow
+    $WindowsInstaller = Join-Path $DesktopDir "release-builds/NEXORA-AI-Setup-1.0.0-x64.exe"
+    $WindowsPortable = Join-Path $DesktopDir "release-builds/NEXORA-AI-Portable-1.0.0-x64.exe"
+    $HasWinBinary = (Test-Path $WindowsInstaller) -or (Test-Path $WindowsPortable)
+    Report-Check "Windows Native Executable Artifact" $HasWinBinary `
+        "Checked: $WindowsInstaller, $WindowsPortable"
+
+    $AndroidDebugApk = Join-Path $RepoRoot "android-app/app/build/outputs/apk/debug/app-debug.apk"
+    $AndroidReleaseApk = Join-Path $RepoRoot "android-app/app/build/outputs/apk/release/app-release.apk"
+    $AndroidReleaseAab = Join-Path $RepoRoot "android-app/app/build/outputs/bundle/release/app-release.aab"
+    $HasAndroidBinary = (Test-Path $AndroidDebugApk) -or (Test-Path $AndroidReleaseApk) -or (Test-Path $AndroidReleaseAab)
+    Report-Check "Android Native Package Artifact" $HasAndroidBinary `
+        "Checked: $AndroidDebugApk, $AndroidReleaseApk, $AndroidReleaseAab"
+}
 
 Write-Host "`n==========================================================" -ForegroundColor Cyan
 Write-Host " VERIFICATION SUMMARY: $PassCount PASSED, $FailCount FAILED" -ForegroundColor $(if ($FailCount -eq 0) { "Green" } else { "Red" })

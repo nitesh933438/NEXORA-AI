@@ -14,7 +14,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("apk", "bundle", "all")]
+    [ValidateSet("debug", "apk", "bundle", "all", "release")]
     [string]$Target = "apk",
     [switch]$AllowUnsigned,
     [switch]$RunUnitTests,
@@ -86,10 +86,10 @@ try {
 $SdkRoot = $env:ANDROID_HOME
 if (-not $SdkRoot) { $SdkRoot = $env:ANDROID_SDK_ROOT }
 if (-not $SdkRoot) {
-    if (Test-Path "$env:LOCALAPPDATA\Android\Sdk") {
-        $SdkRoot = "$env:LOCALAPPDATA\Android\Sdk"
-    } elseif (Test-Path "$env:HOME/Android/Sdk") {
-        $SdkRoot = "$env:HOME/Android/Sdk"
+    if ($env:LOCALAPPDATA -and (Test-Path (Join-Path $env:LOCALAPPDATA "Android/Sdk"))) {
+        $SdkRoot = Join-Path $env:LOCALAPPDATA "Android/Sdk"
+    } elseif ($env:HOME -and (Test-Path (Join-Path $env:HOME "Android/Sdk"))) {
+        $SdkRoot = Join-Path $env:HOME "Android/Sdk"
     }
 }
 
@@ -110,7 +110,8 @@ if ($SdkRoot -and (Test-Path $SdkRoot)) {
 
 # Gradle Wrapper
 $Gradlew = Join-Path $AndroidDir "gradlew.bat"
-if ($env:OS -ne "Windows_NT" -or -not (Test-Path $Gradlew)) {
+$RunningOnWindows = ($env:OS -eq "Windows_NT" -or [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+if (-not $RunningOnWindows -or -not (Test-Path $Gradlew)) {
     $Gradlew = Join-Path $AndroidDir "gradlew"
 }
 if (-not (Test-Path $Gradlew)) {
@@ -121,38 +122,50 @@ Log-Message "  [OK] Gradle wrapper found: $Gradlew" "OK" Green
 
 # 2. Signing Credentials Verification & Truth-in-Labeling
 Log-Message "`n[2/4] Verifying signing configuration & safety gates..." "STEP" Yellow
-$HasSigningEnv = $env:NEXORA_KEYSTORE_PATH -and $env:NEXORA_KEYSTORE_PASSWORD -and $env:NEXORA_KEY_ALIAS -and $env:NEXORA_KEY_PASSWORD
-
 $SigningStatus = "UNKNOWN"
-if ($HasSigningEnv) {
-    if (Test-Path $env:NEXORA_KEYSTORE_PATH) {
-        Log-Message "  [OK] Release keystore credentials configured via environment variables." "OK" Green
-        Log-Message "       Keystore: $env:NEXORA_KEYSTORE_PATH" "INFO" DarkGray
-        Log-Message "       Key Alias: $env:NEXORA_KEY_ALIAS" "INFO" DarkGray
-        $SigningStatus = "SIGNED_PRODUCTION"
+
+if ($Target -eq "debug") {
+    Log-Message "  [INFO] Target: Debug APK selected (-Target debug)." "INFO" Cyan
+    Log-Message "  [INFO] Building with Android debug keystore. No production release credentials required." "INFO" Green
+    $SigningStatus = "DEBUG_DEV_ONLY"
+} else {
+    $HasSigningEnv = $env:NEXORA_KEYSTORE_PATH -and $env:NEXORA_KEYSTORE_PASSWORD -and $env:NEXORA_KEY_ALIAS -and $env:NEXORA_KEY_PASSWORD
+
+    if ($HasSigningEnv) {
+        if (Test-Path $env:NEXORA_KEYSTORE_PATH) {
+            Log-Message "  [OK] Release keystore credentials configured via environment variables." "OK" Green
+            Log-Message "       Keystore: $env:NEXORA_KEYSTORE_PATH" "INFO" DarkGray
+            Log-Message "       Key Alias: $env:NEXORA_KEY_ALIAS" "INFO" DarkGray
+            $SigningStatus = "SIGNED_PRODUCTION"
+        } else {
+            Log-Message "ERROR: NEXORA_KEYSTORE_PATH points to a non-existent file: $env:NEXORA_KEYSTORE_PATH" "ERROR" Red
+            exit 1
+        }
+    } elseif ($AllowUnsigned) {
+        Log-Message "*************************************************************************" "WARN" Yellow
+        Log-Message " WARNING: BUILDING WITH -AllowUnsigned (EVALUATION / TESTING ONLY)" "WARN" Yellow
+        Log-Message " The resulting artifact is strictly for local developer testing or" "WARN" Yellow
+        Log-Message " emulator evaluation. It CANNOT be published to Google Play or installed" "WARN" Yellow
+        Log-Message " on locked production devices without valid developer keys." "WARN" Yellow
+        Log-Message " Never represent an unsigned APK as a production-signed release." "WARN" Yellow
+        Log-Message "*************************************************************************" "WARN" Yellow
+        $env:NEXORA_ALLOW_UNSIGNED_RELEASE = "true"
+        $SigningStatus = "UNSIGNED_EVALUATION_ONLY"
     } else {
-        Log-Message "ERROR: NEXORA_KEYSTORE_PATH points to a non-existent file: $env:NEXORA_KEYSTORE_PATH" "ERROR" Red
+        Log-Message "ERROR: Release signing credentials not configured and -AllowUnsigned not passed." "ERROR" Red
+        Log-Message "Quickstart Options for Beginners:`n" +
+                    "  1. For zero-keystore Debug APK (Recommended for beginners):`n" +
+                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug`n`n" +
+                    "  2. For Unsigned Release APK (Evaluation / emulator testing only):`n" +
+                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned`n`n" +
+                    "  3. For Signed Production Release (Google Play / distribution):`n" +
+                    "     `$env:NEXORA_KEYSTORE_PATH = 'C:\path\to\my-release-key.jks'`n" +
+                    "     `$env:NEXORA_KEYSTORE_PASSWORD = 'password'`n" +
+                    "     `$env:NEXORA_KEY_ALIAS = 'nexora'`n" +
+                    "     `$env:NEXORA_KEY_PASSWORD = 'password'`n" +
+                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk" "INFO" White
         exit 1
     }
-} elseif ($AllowUnsigned) {
-    Log-Message "*************************************************************************" "WARN" Yellow
-    Log-Message " WARNING: BUILDING WITH -AllowUnsigned (EVALUATION / TESTING ONLY)" "WARN" Yellow
-    Log-Message " The resulting artifact is strictly for local developer testing or" "WARN" Yellow
-    Log-Message " emulator evaluation. It CANNOT be published to Google Play or installed" "WARN" Yellow
-    Log-Message " on locked production devices without valid developer keys." "WARN" Yellow
-    Log-Message " Never represent an unsigned APK as a production-signed release." "WARN" Yellow
-    Log-Message "*************************************************************************" "WARN" Yellow
-    $env:NEXORA_ALLOW_UNSIGNED_RELEASE = "true"
-    $SigningStatus = "UNSIGNED_EVALUATION_ONLY"
-} else {
-    Log-Message "ERROR: Release signing credentials not configured and -AllowUnsigned not passed." "ERROR" Red
-    Log-Message "To build a signed production release, set environment variables:`n" +
-                "  `$env:NEXORA_KEYSTORE_PATH = 'C:\path\to\my-release-key.jks'`n" +
-                "  `$env:NEXORA_KEYSTORE_PASSWORD = 'password'`n" +
-                "  `$env:NEXORA_KEY_ALIAS = 'nexora'`n" +
-                "  `$env:NEXORA_KEY_PASSWORD = 'password'`n" +
-                "Or pass -AllowUnsigned to generate an unsigned release APK/AAB for developer testing." "INFO" White
-    exit 1
 }
 
 # 3. Execute Build Tasks via Gradle Wrapper
@@ -160,25 +173,36 @@ Log-Message "`n[3/4] Executing Gradle build tasks..." "STEP" Yellow
 Push-Location $AndroidDir
 try {
     $GradleArgs = @()
-    if ($RunUnitTests) {
-        $GradleArgs += "testReleaseUnitTest"
-    }
 
-    switch ($Target) {
-        "apk" {
-            $GradleArgs += "assembleRelease"
+    if ($Target -eq "debug") {
+        if ($RunUnitTests) {
+            $GradleArgs += "testDebugUnitTest"
         }
-        "bundle" {
-            $GradleArgs += "bundleRelease"
+        $GradleArgs += "assembleDebug"
+    } else {
+        if ($RunUnitTests) {
+            $GradleArgs += "testReleaseUnitTest"
         }
-        "all" {
-            $GradleArgs += "assembleRelease"
-            $GradleArgs += "bundleRelease"
-        }
-    }
 
-    if ($AllowUnsigned) {
-        $GradleArgs += "-Pnexora.allowUnsignedRelease=true"
+        switch ($Target) {
+            "apk" {
+                $GradleArgs += "assembleRelease"
+            }
+            "release" {
+                $GradleArgs += "assembleRelease"
+            }
+            "bundle" {
+                $GradleArgs += "bundleRelease"
+            }
+            "all" {
+                $GradleArgs += "assembleRelease"
+                $GradleArgs += "bundleRelease"
+            }
+        }
+
+        if ($AllowUnsigned) {
+            $GradleArgs += "-Pnexora.allowUnsignedRelease=true"
+        }
     }
 
     Log-Message "  Running: $Gradlew $($GradleArgs -join ' ')" "INFO" Cyan
@@ -197,11 +221,17 @@ try {
 Log-Message "`n[4/4] Verifying output artifacts..." "STEP" Yellow
 $FoundArtifacts = @()
 
-if (Test-Path (Join-Path $OutputsDir "apk/release")) {
-    $FoundArtifacts += Get-ChildItem -Path (Join-Path $OutputsDir "apk/release") -Filter "*.apk"
-}
-if (Test-Path (Join-Path $OutputsDir "bundle/release")) {
-    $FoundArtifacts += Get-ChildItem -Path (Join-Path $OutputsDir "bundle/release") -Filter "*.aab"
+if ($Target -eq "debug") {
+    if (Test-Path (Join-Path $OutputsDir "apk/debug")) {
+        $FoundArtifacts += Get-ChildItem -Path (Join-Path $OutputsDir "apk/debug") -Filter "*.apk"
+    }
+} else {
+    if (Test-Path (Join-Path $OutputsDir "apk/release")) {
+        $FoundArtifacts += Get-ChildItem -Path (Join-Path $OutputsDir "apk/release") -Filter "*.apk"
+    }
+    if (Test-Path (Join-Path $OutputsDir "bundle/release")) {
+        $FoundArtifacts += Get-ChildItem -Path (Join-Path $OutputsDir "bundle/release") -Filter "*.aab"
+    }
 }
 
 if ($FoundArtifacts.Count -gt 0) {
@@ -225,7 +255,13 @@ if ($FoundArtifacts.Count -gt 0) {
             $destPath = $destFile
         }
 
-        $label = if ($SigningStatus -eq "UNSIGNED_EVALUATION_ONLY") { "UNSIGNED (Evaluation Only)" } else { "SIGNED (Production)" }
+        $label = switch ($SigningStatus) {
+            "DEBUG_DEV_ONLY"           { "DEBUG (Development Only - Debug Keystore)" }
+            "UNSIGNED_EVALUATION_ONLY" { "UNSIGNED (Evaluation Only - Do Not Distribute)" }
+            "SIGNED_PRODUCTION"        { "SIGNED (Production Release)" }
+            default                    { "UNKNOWN" }
+        }
+
         Log-Message "  * $($art.Name) ($sizeMb MB) [$label]" "ARTIFACT" Cyan
         Log-Message "    Location: $destPath" "INFO" White
         Log-Message "    SHA-256:  $hash" "HASH" DarkGray
@@ -251,7 +287,7 @@ if ($FoundArtifacts.Count -gt 0) {
         build_timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
         signing_mode = $SigningStatus
         production_ready = ($SigningStatus -eq "SIGNED_PRODUCTION")
-        evaluation_only = ($SigningStatus -eq "UNSIGNED_EVALUATION_ONLY")
+        evaluation_only = ($SigningStatus -ne "SIGNED_PRODUCTION")
         artifacts = $ManifestArtifacts
         build_log = $BuildLogPath
     }
@@ -268,3 +304,4 @@ if ($FoundArtifacts.Count -gt 0) {
     Log-Message "ERROR: Build finished without generating expected APK or AAB artifacts in $OutputsDir." "ERROR" Red
     exit 1
 }
+

@@ -926,8 +926,13 @@ await (async () => {
 {
   const fs = await import("node:fs");
   const path = await import("node:path");
+  const currentDir =
+    typeof (import.meta as { dir?: string }).dir === "string"
+      ? (import.meta as { dir: string }).dir
+      : (import.meta as { dirname?: string }).dirname ||
+        path.dirname(new URL(import.meta.url).pathname);
   const viteConfigSource = fs.readFileSync(
-    path.resolve(import.meta.dir, "../frontend/vite.config.ts"),
+    path.resolve(currentDir, "../frontend/vite.config.ts"),
     "utf-8"
   );
   // Ensure buildNexoraProxyConfig does NOT call res.flushHeaders() inside proxy.on('proxyRes'),

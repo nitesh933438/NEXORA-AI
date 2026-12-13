@@ -71,8 +71,17 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from fastapi import HTTPException  # noqa: E402
+from fastapi import HTTPException as FastApiHTTPException  # noqa: E402
 import app.automation_planner as planner_mod  # noqa: E402
+import app.automation_engine as engine_mod  # noqa: E402
+import app.mobile_pairing as pairing_mod  # noqa: E402
+
+HTTPException = (  # type: ignore[assignment]
+    FastApiHTTPException,
+    getattr(planner_mod, "HTTPException", FastApiHTTPException),
+    getattr(engine_mod, "HTTPException", FastApiHTTPException),
+    getattr(pairing_mod, "HTTPException", FastApiHTTPException),
+)
 from app.automation_planner import (  # noqa: E402
     approve_server_approval,
     cancel_plan_run,

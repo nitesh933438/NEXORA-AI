@@ -87,10 +87,11 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from fastapi import HTTPException  # noqa: E402
+from fastapi import HTTPException as FastApiHTTPException  # noqa: E402
 from app.ai_provider import AIProviderConfig, AIProviderError, BaseAIProvider, ProviderAvailability  # noqa: E402
 from app.conversations import create_conversation_db, delete_conversation_db  # noqa: E402
 from app.database import get_db_connection, init_db  # noqa: E402
+import app.mobile_pairing as mobile_pairing_mod  # noqa: E402
 from app.mobile_pairing import (  # noqa: E402
     PairedDevicePrincipal,
     analyze_companion_files,
@@ -98,6 +99,8 @@ from app.mobile_pairing import (  # noqa: E402
     get_companion_file,
     upload_companion_file,
 )
+
+HTTPException = (FastApiHTTPException, getattr(mobile_pairing_mod, "HTTPException", FastApiHTTPException))  # type: ignore[assignment]
 from app.services.agent_client import windows_agent_manager  # noqa: E402
 from app.multimodal import (  # noqa: E402
     MultimodalUploadError,

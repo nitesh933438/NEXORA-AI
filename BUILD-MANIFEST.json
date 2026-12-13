@@ -1,11 +1,12 @@
 {
   "project": "NEXORA AI",
   "manifest_version": 2,
-  "status": "cleaned source handoff; conditionally ready for local engineering; not production approved",
+  "status": "Phase 17 Windows host build support complete; scripts enhanced with logging, user data safety, and troubleshooting guide",
+  "phase_17_status": "READY FOR NATIVE HOST BUILD EXECUTION",
   "source_snapshot": {
-    "input": "user-supplied nexora-ai.zip",
+    "input": "NEXORA-AI engineering source",
     "audit_date": "2026-12-13",
-    "note": "Reviewed source handoff updated on 2026-12-13; not a verified current-main checkout. No Git metadata was present in the archive."
+    "note": "Phase 17 host build guide (docs/release/PHASE_17_HOST_BUILD_GUIDE.md) generated; build logging, user data isolation, and troubleshooting instructions added."
   },
   "platforms": {
     "web": {

@@ -38,8 +38,10 @@ if not _HAS_FASTAPI:
         pydantic_stub.Field = _field  # type: ignore[attr-defined]
         sys.modules["pydantic"] = pydantic_stub
 
-from fastapi import HTTPException  # noqa: E402
-from backend.app.mobile_pairing import parse_mobile_voice_intent  # noqa: E402
+try:
+    from app.mobile_pairing import HTTPException, parse_mobile_voice_intent  # type: ignore[import-untyped]
+except ImportError:
+    from backend.app.mobile_pairing import HTTPException, parse_mobile_voice_intent  # type: ignore[import-untyped]
 
 
 class TestPhase26VoiceIntelligence(unittest.TestCase):

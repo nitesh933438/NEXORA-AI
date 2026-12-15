@@ -3118,11 +3118,11 @@ export function buildNexoraProxyConfig(
 }
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   root: __dirname,
   // Relative asset URLs are required when Electron loads the production UI via file://.
-  // They also resolve correctly from the backend's root-served frontend.
-  base: './',
+  // In development serve mode, root-relative base '/' ensures clean browser serving and hot module discovery.
+  base: command === 'build' ? './' : '/',
   plugins: [react(), nexoraApiPlugin()],
   server: {
     host: '0.0.0.0',
@@ -3139,4 +3139,4 @@ export default defineConfig({
     allowedHosts: true,
     proxy: buildNexoraProxyConfig(),
   },
-})
+}))

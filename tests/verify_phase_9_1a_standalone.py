@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -365,14 +366,70 @@ def test_cors_and_origin():
 
 
 def test_ssrf_and_research():
-    """Verify SSRF filters and Research Mode prompt delimiter hardening."""
+    """Verify SSRF filters offline (deterministic DNS mocks) and Research Mode prompt delimiter hardening."""
     results = {}
 
-    # SSRF blocking
-    results["ssrf_localhost_blocked"] = not is_safe_external_url("http://127.0.0.1:8000/private")
-    results["ssrf_metadata_blocked"] = not is_safe_external_url("http://169.254.169.254/latest/meta-data")
-    results["ssrf_ipv6_loopback_blocked"] = not is_safe_external_url("http://[::1]:8080/")
-    results["ssrf_public_url_allowed"] = is_safe_external_url("https://fastapi.tiangolo.com/tutorial/")
+    def _addrinfo_for(ips):
+        entries = []
+        for ip in ips:
+            family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+            entries.append((family, socket.SOCK_STREAM, 6, "", (ip, 0)))
+        return entries
+
+    # Fail loudly if any unexpected real DNS resolution is attempted during this test
+    def _unexpected_dns(*args, **kwargs):
+        raise AssertionError(f"Unexpected unmocked DNS resolution attempted: {args}")
+
+    with (
+        patch("backend.app.web_reader.socket.gethostbyname", side_effect=_unexpected_dns),
+        patch("backend.app.web_reader.socket.getaddrinfo", side_effect=_unexpected_dns),
+    ):
+        # Negative literal/hostname SSRF checks (must block without hitting DNS)
+        results["ssrf_localhost_blocked"] = (
+            not is_safe_external_url("http://127.0.0.1:8000/private")
+            and not is_safe_external_url("http://localhost:8000/private")
+        )
+        results["ssrf_private_networks_blocked"] = (
+            not is_safe_external_url("http://10.0.0.5/internal")
+            and not is_safe_external_url("http://172.16.0.10/status")
+            and not is_safe_external_url("http://192.168.1.1/router")
+        )
+        results["ssrf_metadata_blocked"] = not is_safe_external_url("http://169.254.169.254/latest/meta-data")
+        results["ssrf_ipv6_loopback_blocked"] = not is_safe_external_url("http://[::1]:8080/")
+
+    # Positive case: deterministic public DNS IP (no internet access required)
+    with (
+        patch("backend.app.web_reader.socket.gethostbyname", return_value="93.184.216.34"),
+        patch("backend.app.web_reader.socket.getaddrinfo", return_value=_addrinfo_for(["93.184.216.34"])),
+    ):
+        results["ssrf_public_url_allowed"] = is_safe_external_url("https://docs.example.org/tutorial/")
+
+    # DNS resolution failure must fail closed
+    with (
+        patch("backend.app.web_reader.socket.gethostbyname", side_effect=socket.gaierror(-2, "Name or service not known")),
+        patch("backend.app.web_reader.socket.getaddrinfo", side_effect=socket.gaierror(-2, "Name or service not known")),
+    ):
+        results["ssrf_dns_failure_blocked"] = not is_safe_external_url("https://nonexistent.invalid/page")
+
+    # Mixed public + private DNS records must fail closed
+    with (
+        patch("backend.app.web_reader.socket.gethostbyname", return_value="93.184.216.34"),
+        patch(
+            "backend.app.web_reader.socket.getaddrinfo",
+            return_value=_addrinfo_for(["93.184.216.34", "10.0.0.5"]),
+        ),
+    ):
+        results["ssrf_mixed_public_private_dns_blocked"] = not is_safe_external_url("https://dual.example.org/")
+
+    # Mixed public + IPv6 loopback DNS records must fail closed
+    with (
+        patch("backend.app.web_reader.socket.gethostbyname", return_value="93.184.216.34"),
+        patch(
+            "backend.app.web_reader.socket.getaddrinfo",
+            return_value=_addrinfo_for(["93.184.216.34", "::1"]),
+        ),
+    ):
+        results["ssrf_mixed_public_ipv6_loopback_blocked"] = not is_safe_external_url("https://dual6.example.org/")
 
     # Research Mode prompt context delimiter escaping
     report_data = {

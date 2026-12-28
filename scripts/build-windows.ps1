@@ -65,6 +65,11 @@ Log-Message "Starting NEXORA AI Windows Build Pipeline (Phase 17)" "INFO" Cyan
 # Safety Assertion
 Log-Message "[SAFETY] User data safety verified: %APPDATA%\NEXORA AI and user databases are untouched." "INFO" Green
 Log-Message "[SAFETY] NSIS uninstaller safety: deleteAppDataOnUninstall is set to false in desktop-app/package.json." "INFO" Green
+if ($IncludeBackend -and $SkipBackendCompile) {
+    Log-Message "WARNING: Both -IncludeBackend and -SkipBackendCompile were passed. Backend compilation will be skipped." "WARN" Yellow
+} elseif ($IncludeBackend) {
+    Log-Message "[INFO] -IncludeBackend enabled: standalone backend executable will be compiled and bundled." "INFO" Cyan
+}
 
 # 1. OS check
 $RunningOnWindows = ($env:OS -eq "Windows_NT" -or [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
@@ -320,7 +325,7 @@ Log-Message " BUILD COMPLETED - OUTPUT ARTIFACTS" "INFO" Green
 Log-Message "==========================================================" "INFO" Green
 
 if (Test-Path $OutputDir) {
-    $Artifacts = Get-ChildItem -Path $OutputDir -File -Include "*.exe", "*.zip", "*.blockmap"
+    $Artifacts = @(Get-ChildItem -Path $OutputDir -File | Where-Object { $_.Extension.ToLower() -in @(".exe", ".zip", ".blockmap") })
     $ManifestArtifacts = @()
 
     foreach ($art in $Artifacts) {

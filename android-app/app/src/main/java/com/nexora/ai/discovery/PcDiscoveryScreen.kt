@@ -38,7 +38,7 @@ fun PcDiscoveryScreen(navController: NavController) {
     var discoveredPcs by remember { mutableStateOf(listOf<DiscoveredPc>()) }
     var discoveryError by remember { mutableStateOf<String?>(null) }
     var pendingEnrollmentPc by remember { mutableStateOf<DiscoveredPc?>(null) }
-    var fingerprintInput by remember { mutableStateOf(apiClient.getPinnedFingerprint() ?: "") }
+    var fingerprintInput by remember { mutableStateOf("") }
     var enrollmentError by remember { mutableStateOf<String?>(null) }
 
     val nsdManager = remember {
@@ -82,7 +82,9 @@ fun PcDiscoveryScreen(navController: NavController) {
                                 hostname = resolvedInfo.host?.hostName ?: host
                             )
                             mainExecutor.execute {
-                                if (discoveredPcs.none { it.host == host }) {
+                                if (discoveredPcs.none {
+                                        it.host == host && it.port == port && it.serviceName.equals(name, ignoreCase = true)
+                                    }) {
                                     discoveredPcs = discoveredPcs + pc
                                 }
                             }
@@ -309,7 +311,7 @@ fun PcDiscoveryScreen(navController: NavController) {
                                 )
                                 Button(
                                     onClick = {
-                                        fingerprintInput = apiClient.getPinnedFingerprint() ?: ""
+                                        fingerprintInput = apiClient.getPinnedFingerprintForEndpoint(pc.secureEndpoint) ?: ""
                                         enrollmentError = null
                                         pendingEnrollmentPc = pc
                                     },

@@ -11,6 +11,7 @@ pip install -r backend/requirements.txt
 pip install pyinstaller
 
 Write-Host "[2/6] Running Backend Unit & Standalone Security Verification Suites..."
+$env:PYTHONPATH = "backend"
 python -m unittest discover -s tests -p "test_*.py"
 python tests/verify_phase_9_1a_standalone.py
 

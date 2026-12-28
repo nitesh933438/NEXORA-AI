@@ -209,26 +209,45 @@ function App() {
   const [settingsUrl, setSettingsUrl] = useState(apiUrl);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
-  // Phase 8 Dual Theme state
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+  // Phase 8 / Universal Appearance Theme state (system | dark | light)
+  const [themeMode, setThemeMode] = useState<'system' | 'dark' | 'light'>(() => {
     try {
       const stored = localStorage.getItem("nexora_theme");
-      if (stored === "light" || stored === "dark") return stored;
+      if (stored === "light" || stored === "dark" || stored === "system") return stored;
     } catch {}
-    return "dark";
+    return "system";
   });
+
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return true;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const theme: 'dark' | 'light' =
+    themeMode === "system" ? (systemPrefersDark ? "dark" : "light") : themeMode;
 
   useEffect(() => {
     try {
       document.documentElement.setAttribute("data-theme", theme);
       document.documentElement.classList.toggle("dark", theme === "dark");
-      localStorage.setItem("nexora_theme", theme);
+      localStorage.setItem("nexora_theme", themeMode);
     } catch {}
-  }, [theme]);
+  }, [theme, themeMode]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
+    setThemeMode((prev) => {
+      const currentEffective = prev === "system" ? (systemPrefersDark ? "dark" : "light") : prev;
+      return currentEffective === "dark" ? "light" : "dark";
+    });
+  }, [systemPrefersDark]);
   const sendChatRef = useRef<((text: string, voiceTurnId?: string) => Promise<void>) | null>(null);
   const voiceAutoSubmitRef = useRef(false);
   const conversationCtrlRef = useRef<VoiceConversationController>(new VoiceConversationController());
@@ -2101,6 +2120,9 @@ function App() {
               settingsSaved={settingsSaved}
               voice={voice}
               wakeWord={wakeWord}
+              checkHealth={checkHealth}
+              themeMode={themeMode}
+              onThemeModeChange={setThemeMode}
             />
           )}
 

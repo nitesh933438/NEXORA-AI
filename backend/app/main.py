@@ -6237,6 +6237,7 @@ API_ROUTE_PREFIXES = (
     "mobile",
     "remote",
     "automation",
+    "cross-device",
     "health",
     "docs",
     "openapi.json",
@@ -6279,15 +6280,6 @@ def serve_static_frontend_file(full_path: str, dist_dir: Optional[Path] = None) 
         return FileResponse(index_file)
     raise HTTPException(status_code=404, detail="Frontend build dist/index.html not found.")
 
-
-if os.getenv("NEXORA_SERVE_FRONTEND", "true").lower() == "true" and FRONTEND_DIST_DIR.is_dir():
-    assets_dir = FRONTEND_DIST_DIR / "assets"
-    if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
-
-    @app.get("/{full_path:path}")
-    def serve_spa_or_404(full_path: str):
-        return serve_static_frontend_file(full_path)
 
 # Phase 30 Cross-Device Sync & Collaboration Pydantic Models & Endpoints
 from pydantic import BaseModel, Field
@@ -6334,8 +6326,10 @@ def api_cross_device_overview(
     principal = None
     try:
         principal = verify_paired_device_request(request)
-    except Exception:
-        pass
+    except HTTPException:
+        primary = extract_request_principal(request)
+        if not primary.has_scope(PermissionScope.READ_ONLY):
+            raise HTTPException(status_code=403, detail="Insufficient permissions for cross-device overview.")
     return _cross_sync_mod().get_cross_device_overview(principal=principal)
 
 
@@ -6451,5 +6445,18 @@ def api_update_webrtc_session(
             grant_consent=req.grant_consent,
             emergency_stop=req.emergency_stop,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# Register SPA static serving catch-all AFTER all API routes so GET endpoints are never shadowed.
+if os.getenv("NEXORA_SERVE_FRONTEND", "true").lower() == "true" and FRONTEND_DIST_DIR.is_dir():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa_or_404(full_path: str):
+        return serve_static_frontend_file(full_path)

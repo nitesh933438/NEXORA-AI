@@ -449,6 +449,8 @@ def update_webrtc_session(
         ).fetchone()
         if not row:
             raise ValueError(f"WebRTC session '{session_id}' not found.")
+        if principal.device_id not in (row["initiator_device_id"], row["peer_device_id"]):
+            raise PermissionError("Device is not authorized to modify this WebRTC session.")
 
         current_status = row["status"]
         if emergency_stop or status == "emergency_stopped":
@@ -514,15 +516,43 @@ def get_cross_device_overview(
     """Return unified cross-device status, sync domains overview, offline queue counts, and WebRTC sessions."""
     init_cross_device_sync_schema(custom_path)
     with get_db_connection(custom_path) as conn:
-        devices = conn.execute("SELECT * FROM paired_devices ORDER BY created_at DESC").fetchall()
+        if principal is not None:
+            devices = conn.execute(
+                """SELECT device_id, device_name, platform, status, permission_scopes,
+                          created_at, last_seen_at, credential_version, credential_expires_at
+                   FROM paired_devices
+                   WHERE device_id = ?
+                   ORDER BY created_at DESC""",
+                (principal.device_id,),
+            ).fetchall()
+            active_webrtc = conn.execute(
+                """SELECT session_id, initiator_device_id, peer_device_id, status,
+                          video_enabled, audio_enabled, remote_consent_granted,
+                          created_at_utc, updated_at_utc, ended_at_utc
+                   FROM webrtc_collaboration_sessions
+                   WHERE status NOT IN ('ended','emergency_stopped')
+                     AND (initiator_device_id = ? OR peer_device_id = ?)""",
+                (principal.device_id, principal.device_id),
+            ).fetchall()
+        else:
+            devices = conn.execute(
+                """SELECT device_id, device_name, platform, status, permission_scopes,
+                          created_at, last_seen_at, credential_version, credential_expires_at
+                   FROM paired_devices
+                   ORDER BY created_at DESC"""
+            ).fetchall()
+            active_webrtc = conn.execute(
+                """SELECT session_id, initiator_device_id, peer_device_id, status,
+                          video_enabled, audio_enabled, remote_consent_granted,
+                          created_at_utc, updated_at_utc, ended_at_utc
+                   FROM webrtc_collaboration_sessions
+                   WHERE status NOT IN ('ended','emergency_stopped')"""
+            ).fetchall()
         sync_stats = conn.execute(
             "SELECT domain, COUNT(*) as record_count, MAX(last_modified_utc) as last_sync FROM cross_device_sync_state GROUP BY domain"
         ).fetchall()
         queue_stats = conn.execute(
             "SELECT status, COUNT(*) as cnt FROM cross_device_offline_queue GROUP BY status"
-        ).fetchall()
-        active_webrtc = conn.execute(
-            "SELECT * FROM webrtc_collaboration_sessions WHERE status NOT IN ('ended','emergency_stopped')"
         ).fetchall()
 
     return {

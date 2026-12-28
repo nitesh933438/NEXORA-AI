@@ -56,31 +56,198 @@ Log-Message "[SAFETY] Existing release keystores and unrelated files are protect
 # 1. Prerequisites Check
 Log-Message "`n[1/4] Checking Android toolchain prerequisites..." "STEP" Yellow
 
-# Java / JDK 17
-$JavaCmd = "java"
-if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin/java.exe"))) {
-    $JavaCmd = Join-Path $env:JAVA_HOME "bin/java.exe"
-} elseif ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin/java"))) {
-    $JavaCmd = Join-Path $env:JAVA_HOME "bin/java"
+# Java / JDK 17-21 Strict Validation (AGP 8.11.1 + Gradle 8.13 compatibility)
+function Get-JavaMajorVersion([string]$ExecutablePath, [string]$ArgName = "-version") {
+    try {
+        $raw = (& $ExecutablePath $ArgName 2>&1 | Out-String).Trim()
+        if ($raw -match 'version "(\d+)(?:\.(\d+))?') {
+            return @{ Major = [int]$matches[1]; Raw = ($raw -split "`r?`n")[0].Trim() }
+        }
+        if ($raw -match 'javac\s+(\d+)(?:\.(\d+))?') {
+            return @{ Major = [int]$matches[1]; Raw = ($raw -split "`r?`n")[0].Trim() }
+        }
+        return @{ Major = 0; Raw = ($raw -split "`r?`n")[0].Trim() }
+    } catch {
+        return $null
+    }
 }
 
-try {
-    $JavaVer = (& $JavaCmd -version 2>&1 | Out-String).Trim()
-    if ($JavaVer -match 'version "(\d+)') {
-        $MajorVer = [int]$matches[1]
-        if ($MajorVer -lt 17) {
-            Log-Message "WARNING: JDK 17+ is required for Android Gradle Plugin 8.11+. Detected Java major version: $MajorVer" "WARN" Yellow
-        } else {
-            Log-Message "  [OK] Java Runtime: Version $MajorVer detected ($JavaCmd)" "OK" Green
+$RunningOnWindows = ($env:OS -eq "Windows_NT" -or [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+$JavaBinName = if ($RunningOnWindows) { "java.exe" } else { "java" }
+$JavacBinName = if ($RunningOnWindows) { "javac.exe" } else { "javac" }
+
+$JavaCmd = $null
+$JavacCmd = $null
+$DetectedJdks = @()
+
+# Inspect PATH executables first to detect conflicts with JAVA_HOME
+$PathJavaObj = Get-Command "java" -ErrorAction SilentlyContinue
+$PathJavacObj = Get-Command "javac" -ErrorAction SilentlyContinue
+if ($PathJavaObj) {
+    $pjInfo = Get-JavaMajorVersion $PathJavaObj.Source "-version"
+    if ($pjInfo) {
+        $DetectedJdks += "PATH java: $($PathJavaObj.Source) (major=$($pjInfo.Major))"
+    }
+}
+if ($PathJavacObj) {
+    $pjcInfo = Get-JavaMajorVersion $PathJavacObj.Source "-version"
+    if ($pjcInfo) {
+        $DetectedJdks += "PATH javac: $($PathJavacObj.Source) (major=$($pjcInfo.Major))"
+    }
+}
+
+# Candidate JDK roots: JAVA_HOME first, then PATH-derived JDK roots, then common Windows JDK 17/21 locations (including Android Studio JBR)
+$CandidateRoots = @()
+if ($env:JAVA_HOME) { $CandidateRoots += $env:JAVA_HOME }
+if ($PathJavaObj) {
+    $PathJavaBinDir = Split-Path -Parent $PathJavaObj.Source
+    $PathJavaRoot = Split-Path -Parent $PathJavaBinDir
+    if ($PathJavaRoot) { $CandidateRoots += $PathJavaRoot }
+}
+if ($PathJavacObj) {
+    $PathJavacBinDir = Split-Path -Parent $PathJavacObj.Source
+    $PathJavacRoot = Split-Path -Parent $PathJavacBinDir
+    if ($PathJavacRoot) { $CandidateRoots += $PathJavacRoot }
+}
+if ($RunningOnWindows) {
+    $ScanBases = @(
+        "C:\Program Files\Eclipse Adoptium",
+        "C:\Program Files\Java",
+        "C:\Program Files\Microsoft",
+        "C:\Program Files\Amazon Corretto",
+        "C:\Program Files\Android\Android Studio\jbr"
+    )
+    foreach ($base in $ScanBases) {
+        if (Test-Path $base) {
+            if (Test-Path (Join-Path $base "bin/$JavaBinName")) {
+                $CandidateRoots += $base
+            } else {
+                Get-ChildItem -Path $base -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                    if (Test-Path (Join-Path $_.FullName "bin/$JavaBinName")) {
+                        $CandidateRoots += $_.FullName
+                    }
+                }
+            }
+        }
+    }
+}
+
+$JavaHomeValid = $false
+if ($env:JAVA_HOME) {
+    $JhJava = Join-Path $env:JAVA_HOME "bin/$JavaBinName"
+    $JhJavac = Join-Path $env:JAVA_HOME "bin/$JavacBinName"
+    if ((Test-Path $JhJava) -and (Test-Path $JhJavac)) {
+        $jInfo = Get-JavaMajorVersion $JhJava "-version"
+        $jcInfo = Get-JavaMajorVersion $JhJavac "-version"
+        $jMaj = if ($jInfo) { $jInfo.Major } else { "unknown" }
+        $jcMaj = if ($jcInfo) { $jcInfo.Major } else { "unknown" }
+        $DetectedJdks += "JAVA_HOME: $env:JAVA_HOME (java=$jMaj, javac=$jcMaj)"
+        $JavaCmd = $JhJava
+        $JavacCmd = $JhJavac
+        if ($jInfo -and $jcInfo -and $jInfo.Major -eq $jcInfo.Major -and $jInfo.Major -ge 17 -and $jInfo.Major -le 21) {
+            $JavaHomeValid = $true
         }
     } else {
-        Log-Message "  [OK] Java executable found: $JavaCmd" "OK" Green
+        Log-Message "WARNING: JAVA_HOME ($env:JAVA_HOME) is missing bin/$JavaBinName or bin/$JavacBinName." "WARN" Yellow
     }
-} catch {
-    Log-Message "ERROR: Java Development Kit (JDK 17+) is required but not found in PATH or JAVA_HOME." "ERROR" Red
-    Log-Message "Troubleshooting: Download JDK 17: https://adoptium.net/temurin/releases/?version=17 and set JAVA_HOME." "INFO" White
+}
+
+# Detect mismatch between active JAVA_HOME and PATH java/javac (e.g. Java 26 vs JDK 17)
+if ($JavaCmd) {
+    $ActualJavaDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $JavaCmd)).TrimEnd('\', '/')
+    if ($PathJavaObj) {
+        $ActualPathJavaDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $PathJavaObj.Source)).TrimEnd('\', '/')
+        if ($ActualJavaDir -ine $ActualPathJavaDir) {
+            Log-Message "WARNING: Conflicting java executable detected on PATH!" "WARN" Yellow
+            Log-Message "  JAVA_HOME java dir : $ActualJavaDir" "WARN" Yellow
+            Log-Message "  PATH java dir      : $ActualPathJavaDir" "WARN" Yellow
+            Log-Message "  Align JAVA_HOME and PATH to the SAME JDK 17 (recommended) or JDK 21 installation." "WARN" Yellow
+        }
+    }
+    if ($PathJavacObj) {
+        $ActualPathJavacDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $PathJavacObj.Source)).TrimEnd('\', '/')
+        if ($ActualJavaDir -ine $ActualPathJavacDir) {
+            Log-Message "WARNING: Conflicting JDK installations detected!" "WARN" Yellow
+            Log-Message "  JAVA_HOME java dir : $ActualJavaDir" "WARN" Yellow
+            Log-Message "  PATH javac dir     : $ActualPathJavacDir" "WARN" Yellow
+            Log-Message "  Align JAVA_HOME and PATH to the SAME JDK 17 (recommended) or JDK 21 installation." "WARN" Yellow
+        }
+    }
+} elseif ($PathJavaObj -and $PathJavacObj) {
+    $ActualPathJavaDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $PathJavaObj.Source)).TrimEnd('\', '/')
+    $ActualPathJavacDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $PathJavacObj.Source)).TrimEnd('\', '/')
+    if ($ActualPathJavaDir -ine $ActualPathJavacDir) {
+        Log-Message "WARNING: PATH java and PATH javac point to DIFFERENT JDK directories!" "WARN" Yellow
+        Log-Message "  PATH java dir  : $ActualPathJavaDir" "WARN" Yellow
+        Log-Message "  PATH javac dir : $ActualPathJavacDir" "WARN" Yellow
+    }
+}
+
+# If JAVA_HOME is missing or incompatible (<17 or >21), attempt safe fallback to an installed JDK 17-21
+if (-not $JavaHomeValid) {
+    $CompatibleJdk = $null
+    foreach ($root in ($CandidateRoots | Select-Object -Unique)) {
+        $candJava = Join-Path $root "bin/$JavaBinName"
+        $candJavac = Join-Path $root "bin/$JavacBinName"
+        if ((Test-Path $candJava) -and (Test-Path $candJavac)) {
+            $ji = Get-JavaMajorVersion $candJava "-version"
+            $jci = Get-JavaMajorVersion $candJavac "-version"
+            if ($ji -and $jci -and $ji.Major -eq $jci.Major -and $ji.Major -ge 17 -and $ji.Major -le 21) {
+                $CompatibleJdk = @{ Root = $root; Java = $candJava; Javac = $candJavac; Major = $ji.Major }
+                if ($ji.Major -eq 17) { break }
+            }
+        }
+    }
+
+    if ($CompatibleJdk) {
+        Log-Message "  [WARN] Active JAVA_HOME/PATH JDK is missing or outside JDK 17-21 range." "WARN" Yellow
+        Log-Message "  [OK] Auto-selecting compatible JDK $($CompatibleJdk.Major) for this build session: $($CompatibleJdk.Root)" "OK" Green
+        $env:JAVA_HOME = $CompatibleJdk.Root
+        $env:PATH = "$(Join-Path $CompatibleJdk.Root 'bin');$env:PATH"
+        $JavaCmd = $CompatibleJdk.Java
+        $JavacCmd = $CompatibleJdk.Javac
+    } else {
+        # Fall back to PATH strictly to report the exact incompatibility reason and fail closed
+        if (-not $JavaCmd -and $PathJavaObj) { $JavaCmd = $PathJavaObj.Source }
+        if (-not $JavacCmd -and $PathJavacObj) { $JavacCmd = $PathJavacObj.Source }
+    }
+}
+
+if (-not $JavaCmd -or -not (Test-Path $JavaCmd) -or -not $JavacCmd -or -not (Test-Path $JavacCmd)) {
+    Log-Message "ERROR: A complete JDK 17 (or JDK 21) with BOTH java and javac is required." "ERROR" Red
+    if ($DetectedJdks.Count -gt 0) {
+        Log-Message "Detected Java entries: $($DetectedJdks -join ' | ')" "INFO" DarkGray
+    }
+    Log-Message "Troubleshooting: Install Eclipse Temurin JDK 17 (https://adoptium.net/temurin/releases/?version=17), set JAVA_HOME to that JDK root, and put %JAVA_HOME%\bin at the start of PATH." "INFO" White
     exit 1
 }
+
+$JavaBinDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $JavaCmd)).TrimEnd('\', '/')
+$JavacBinDir = [System.IO.Path]::GetFullPath((Split-Path -Parent $JavacCmd)).TrimEnd('\', '/')
+if ($JavaBinDir -ine $JavacBinDir) {
+    Log-Message "ERROR: java and javac belong to DIFFERENT JDK installations!" "ERROR" Red
+    Log-Message "  java : $JavaCmd" "ERROR" Red
+    Log-Message "  javac: $JavacCmd" "ERROR" Red
+    Log-Message "Troubleshooting: Set JAVA_HOME to a single JDK 17 root and prepend %JAVA_HOME%\bin to PATH." "INFO" White
+    exit 1
+}
+
+$FinalJavaInfo = Get-JavaMajorVersion $JavaCmd "-version"
+$FinalJavacInfo = Get-JavaMajorVersion $JavacCmd "-version"
+if (-not $FinalJavaInfo -or -not $FinalJavacInfo -or $FinalJavaInfo.Major -ne $FinalJavacInfo.Major) {
+    Log-Message "ERROR: Unable to verify matching java/javac versions." "ERROR" Red
+    exit 1
+}
+if ($FinalJavaInfo.Major -lt 17 -or $FinalJavaInfo.Major -gt 21) {
+    Log-Message "ERROR: Unsupported JDK major version $($FinalJavaInfo.Major) ($($FinalJavaInfo.Raw))." "ERROR" Red
+    Log-Message "Android Gradle Plugin 8.11.1 and Gradle 8.13 require JDK 17 (recommended) through JDK 21." "ERROR" Red
+    Log-Message "Detected JDKs: $($DetectedJdks -join ' | ')" "INFO" DarkGray
+    Log-Message "Troubleshooting: Install Eclipse Temurin JDK 17, set JAVA_HOME to it, and remove newer/conflicting JDKs from the front of PATH." "INFO" White
+    exit 1
+}
+Log-Message "  [OK] Verified JDK $($FinalJavaInfo.Major) (java & javac match): $JavaBinDir" "OK" Green
+Log-Message "       java : $($FinalJavaInfo.Raw)" "INFO" DarkGray
+Log-Message "       javac: $($FinalJavacInfo.Raw)" "INFO" DarkGray
 
 # Android SDK
 $SdkRoot = $env:ANDROID_HOME
@@ -99,8 +266,24 @@ if ($SdkRoot -and (Test-Path $SdkRoot)) {
     if (Test-Path $Platform36) {
         Log-Message "  [OK] Android SDK Platform 36 installed." "OK" Green
     } else {
-        Log-Message "WARNING: Android SDK Platform 36 is missing from $SdkRoot/platforms." "WARN" Yellow
-        Log-Message "Troubleshooting: Install via SDK Manager: sdkmanager `"platforms;android-36`" `"build-tools;34.0.0`"" "INFO" White
+        Log-Message "ERROR: Android SDK Platform 36 is missing from $SdkRoot/platforms (compileSdk=36, targetSdk=36)." "ERROR" Red
+        Log-Message 'Troubleshooting: Run sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"' "INFO" White
+        exit 1
+    }
+    $BuildToolsDir = Join-Path $SdkRoot "build-tools"
+    if (Test-Path $BuildToolsDir) {
+        $BtVersions = @(Get-ChildItem -Path $BuildToolsDir -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+        if ($BtVersions.Count -gt 0) {
+            Log-Message "  [OK] Android SDK Build-Tools installed: $($BtVersions -join ', ')" "OK" Green
+        } else {
+            Log-Message "ERROR: No Android Build-Tools versions found inside $BuildToolsDir." "ERROR" Red
+            Log-Message 'Troubleshooting: Run sdkmanager "build-tools;35.0.0" (or "build-tools;36.0.0")' "INFO" White
+            exit 1
+        }
+    } else {
+        Log-Message "ERROR: Android SDK build-tools directory missing at $BuildToolsDir." "ERROR" Red
+        Log-Message 'Troubleshooting: Run sdkmanager "build-tools;35.0.0" (or "build-tools;36.0.0")' "INFO" White
+        exit 1
     }
 } else {
     Log-Message "ERROR: Android SDK not found." "ERROR" Red
@@ -153,17 +336,20 @@ if ($Target -eq "debug") {
         $SigningStatus = "UNSIGNED_EVALUATION_ONLY"
     } else {
         Log-Message "ERROR: Release signing credentials not configured and -AllowUnsigned not passed." "ERROR" Red
-        Log-Message "Quickstart Options for Beginners:`n" +
-                    "  1. For zero-keystore Debug APK (Recommended for beginners):`n" +
-                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug`n`n" +
-                    "  2. For Unsigned Release APK (Evaluation / emulator testing only):`n" +
-                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned`n`n" +
-                    "  3. For Signed Production Release (Google Play / distribution):`n" +
-                    "     `$env:NEXORA_KEYSTORE_PATH = 'C:\path\to\my-release-key.jks'`n" +
-                    "     `$env:NEXORA_KEYSTORE_PASSWORD = 'password'`n" +
-                    "     `$env:NEXORA_KEY_ALIAS = 'nexora'`n" +
-                    "     `$env:NEXORA_KEY_PASSWORD = 'password'`n" +
-                    "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk" "INFO" White
+        $QuickstartMsg = (
+            "Quickstart Options for Beginners:`n" +
+            "  1. For zero-keystore Debug APK (Recommended for beginners):`n" +
+            "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target debug`n`n" +
+            "  2. For Unsigned Release APK (Evaluation / emulator testing only):`n" +
+            "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk -AllowUnsigned`n`n" +
+            "  3. For Signed Production Release (Google Play / distribution):`n" +
+            "     `$env:NEXORA_KEYSTORE_PATH = 'C:\path\to\my-release-key.jks'`n" +
+            "     `$env:NEXORA_KEYSTORE_PASSWORD = 'password'`n" +
+            "     `$env:NEXORA_KEY_ALIAS = 'nexora'`n" +
+            "     `$env:NEXORA_KEY_PASSWORD = 'password'`n" +
+            "     powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target apk"
+        )
+        Log-Message $QuickstartMsg "INFO" White
         exit 1
     }
 }

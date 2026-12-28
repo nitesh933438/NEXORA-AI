@@ -31,18 +31,29 @@ class ApiClient(
     // This prevents a pin enrolled for one server from silently trusting another server.
     private val memoryPinnedFingerprints = ConcurrentHashMap<String, String>()
 
-    private fun currentOrigin(): String {
-        val parsed = URI(baseUrl)
+    private fun originOf(url: String): String {
+        val parsed = URI(url)
         val scheme = parsed.scheme.lowercase()
         val host = parsed.host.lowercase()
         val port = if (parsed.port >= 0) parsed.port else if (scheme == "https") 443 else 80
         return "$scheme://$host:$port"
     }
 
+    private fun currentOrigin(): String = originOf(baseUrl)
+
     private fun pinStorageKey(origin: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(origin.toByteArray(Charsets.UTF_8))
         val suffix = digest.joinToString("") { "%02x".format(it) }
         return "$KEY_PINNED_FINGERPRINT_PREFIX$suffix"
+    }
+
+    fun getPinnedFingerprintForEndpoint(endpointUrl: String): String? {
+        val origin = try {
+            originOf(endpointUrl)
+        } catch (_: Exception) {
+            return null
+        }
+        return secureStorage?.getToken(pinStorageKey(origin)) ?: memoryPinnedFingerprints[origin]
     }
 
     fun getPinnedFingerprint(): String? {

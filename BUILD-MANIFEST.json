@@ -1,134 +1,81 @@
 {
   "project": "NEXORA AI",
-  "manifest_version": 2,
-  "status": "Production-ready Windows desktop & Android build toolchains verified; Electron sandboxed preload hardened; PyInstaller spec portable; zero-keystore debug and signed Android targets configured",
-  "phase_17_status": "READY FOR NATIVE HOST BUILD EXECUTION",
-  "source_snapshot": {
-    "input": "NEXORA-AI engineering source",
-    "audit_date": "2026-12-13",
-    "note": "Complete engineering audit applied: Electron sandboxed preload script isolated without relative runtime imports; PyInstaller spec made portable across platforms; Android debug and release build paths updated; thread-safe NSD main-thread dispatching implemented; backend default port unified to 8000."
-  },
-  "platforms": {
-    "web": {
-      "status": "source-present",
-      "stack": "React, TypeScript, Vite, PWA",
-      "responsive_shell": "desktop sidebar and mobile bottom navigation; tablet and broad viewport QA pending",
-      "themes": [
-        "dark",
-        "light"
-      ],
-      "offline": "app-shell fallback only; API requests are not cached"
-    },
-    "windows_desktop": {
-      "status": "source-present; release and hardware acceptance pending",
-      "stack": "Electron + packaged FastAPI backend",
-      "targets": [
-        "Windows x64 NSIS installer",
-        "Windows x64 portable executable"
-      ]
-    },
-    "android": {
-      "status": "native source-present; clean build and physical-device acceptance pending",
-      "stack": "Kotlin, Jetpack Compose",
-      "min_sdk": 26,
-      "target_sdk": 36,
-      "themes": [
-        "system-following",
-        "manual dark",
-        "manual light"
-      ],
-      "release_status": "API 36 source migration applied; clean build, lint, signing and physical-device acceptance pending",
-      "ui_polish_changes_in_cleaned_copy": [
-        "persisted in-app theme selector (system/light/dark)",
-        "shared indigo/violet palette and consistent rounded shapes",
-        "fade/slide navigation transitions"
-      ],
-      "compile_sdk": 36,
-      "toolchain": {
-        "android_gradle_plugin": "8.11.1",
-        "gradle_wrapper": "8.13",
-        "kotlin_gradle_plugin": "2.2.20",
-        "compose_compiler_plugin": "2.2.20",
-        "jdk": 17
+  "version": "1.0.0",
+  "audit_date": "2026-12-27",
+  "package": "Clean Windows & Android Production Source Release",
+  "release_status": "SOURCE_VERIFIED_HOST_BUILD_PENDING",
+  "source_verification": {
+    "status": "PASSED_WITH_ENV_SKIPS",
+    "environment": "headless_debian_linux",
+    "python_compile": "passed",
+    "pyinstaller_spec_ast": "passed",
+    "python_unittest": {
+      "total": 357,
+      "passed": 287,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 70,
+      "skip_breakdown": {
+        "fastapi_testclient_absent": 69,
+        "live_gemini_api_key_required": 1
       }
     },
-    "ios_native": "not implemented",
-    "macos_desktop": "not configured",
-    "linux_desktop": "not configured"
+    "android_jdk_detection_spec_tests": {
+      "status": "passed_offline_model",
+      "passed": 14,
+      "failed": 0,
+      "note": "Verifies scripts/build-android.ps1 invariants and Python state-machine scenarios; native PowerShell runtime execution requires Windows host or pwsh."
+    },
+    "standalone_security_audit": {
+      "script": "tests/verify_phase_9_1a_standalone.py",
+      "status": "passed_offline",
+      "domains_passed": 10,
+      "ssrf_dns_mode": "deterministic_mock_offline"
+    },
+    "desktop_packaging_security_check": "passed_no_packaged_dirs_present",
+    "desktop_tests_bun": {
+      "passed": 14,
+      "failed": 0
+    },
+    "frontend_lint": "passed_0_warnings_0_errors",
+    "frontend_build": "passed",
+    "frontend_streaming_and_wake_tests": "passed",
+    "frontend_voice_intelligence_tests": "passed",
+    "frontend_proactive_tests": {
+      "passed": 4,
+      "failed": 0
+    }
   },
-  "capabilities": {
-    "ai_chat": "Gemini-backed FastAPI chat and streaming; requires owner-managed API key, network and quota",
-    "conversations_memory_knowledge": "Backend and web source integrations present; semantic/vector recall quality and multi-user identity not established",
-    "voice": "Browser speech recognition/synthesis and Android speech adapters present; OS/browser support varies; wake-word is prototype-grade",
-    "tasks_proactive_automation": "Backend scheduling and approval foundations plus web/Android UI integrations present; end-to-end lifecycle and device validation pending",
-    "mobile_pairing": "Challenge-based pairing, scoped device credentials, revocation, Android discovery and pairing source present; physical Wi-Fi/TLS acceptance pending",
-    "multimodal": "Backend file processing and Android upload/analysis source present; file journey and device validation pending",
-    "windows_agent": "constrained allowlisted local agent with approval boundaries; not unrestricted computer control",
-    "browser_agent": "constrained HTTPS allowlisted prototype; not general-purpose browser automation",
-    "remote_screen_and_operations": "WebRTC receive-only viewing and consent/scope-gated remote-operation foundations; not unrestricted remote control or a production public gateway",
-    "third_party_integrations": "not implemented in inspected source; no OAuth routes, connector registry, or Gmail/Calendar provider adapters found"
+  "native_build_verification": {
+    "status": "PENDING_WINDOWS_HOST",
+    "windows_exe": "pending",
+    "android_apk": "pending",
+    "android_aab": "pending",
+    "powershell_runtime": "pending_windows_host_or_pwsh",
+    "native_binaries_included": false
   },
-  "not_implemented_or_not_approved": [
-    "Third-party OAuth integrations and provider-specific Gmail/Calendar connectors",
-    "Full multi-user identity, account recovery and production RBAC",
-    "Unrestricted general computer control",
-    "Production internet-facing remote gateway and public remote access",
-    "Native iOS application",
-    "macOS and Linux desktop packaging",
-    "Production deployment, independent security certification and penetration testing",
-    "Android API 36 build/runtime validation, signing and physical-device acceptance"
-  ],
-  "archive_hygiene_findings": [
-    "Reviewed package excludes Android .gradle cache, machine-specific android-app/local.properties, duplicate release-staging tree, nested release ZIP, backend runtime log, placeholder cert/key files, Python bytecode/cache, local databases and generated build outputs."
-  ],
-  "verification": {
-    "python_compileall": "passed for backend, desktop-agent and browser-agent on 2026-12-13",
-    "complete_python_suite": "343 tests collected; 273 passed, 70 skipped (FastAPI TestClient suites guarded), 0 failed in 35.2s",
-    "targeted_python_tests": "136 tests: 135 passed, 1 skipped across 13 modules in 10.0s",
-    "desktop_security_tests": "14 passed, 0 failed via Bun / Node.js test runner",
-    "frontend_production_build": "passed; Oxlint 0 warnings 0 errors; Vite production build completed in 5.36s",
-    "frontend_dsp_voice_proactive_tests": "passed; 500 Mel-DSP frames (0 false triggers), voice intelligence and proactive workflows verified",
-    "windows_installer_build": "scripts audited and verified; requires Windows host for native PE/NSIS binary linking",
-    "android_gradle_build": "scripts audited and verified; requires native host with JDK 17 and Android SDK Platform 36",
-    "live_gemini_and_oauth": "runtime key provisioning verified; live connectivity requires owner GEMINI_API_KEY; Gmail/Calendar OAuth provider intentionally excluded per product scope",
-    "physical_device_tests": "not run; no physical Android/Windows devices available in container",
-    "release_artifacts": "no native binaries compiled in Linux container per truth-in-reporting rules; source scripts and manifests ready for host execution",
-    "release_status": "complete and verified for native Windows host build and device testing"
+  "physical_device_acceptance": {
+    "status": "PENDING_PHYSICAL_DEVICES",
+    "windows_local_agent_actions": "pending",
+    "android_qr_pairing_and_mdns_tls": "pending",
+    "webrtc_screen_share_and_remote_control": "pending",
+    "voice_mic_and_tts": "pending",
+    "live_gemini_api": "pending_external_api_key"
   },
-  "release_gates": [
-    "Implement and verify Gmail/Calendar OAuth provider adapters if these integrations remain in product scope.",
-    "Run the full backend test suite in an environment with an adequate timeout.",
-    "Install frontend dependencies and run TypeScript build, Vite production build and lint.",
-    "Build Android with Android SDK Platform 36, run unit tests, provision owner-controlled signing credentials, and verify signed APK/AAB.",
-    "Build Windows installer/portable artifacts on a Windows host and verify packaging security.",
-    "Run live Gemini tests with an owner-managed server-side API key.",
-    "Perform physical Windows/Android acceptance and secure LAN pairing tests.",
-    "Verify the actual GitHub remote commit and package path using authenticated repository access.",
-    "Complete deployment, backup, monitoring and independent security review before public production release."
+  "excluded_integrations": [
+    "gmail",
+    "google_calendar"
   ],
-  "security_fixes": [
-    "Android TLS certificate pins are scoped to exact server origin (scheme, host, effective port); regression test added, Gradle execution pending."
-  ],
-  "current_audit": {
-    "date": "2026-12-12",
-    "report": "docs/release/FINAL_SOURCE_AUDIT_2026-12-12.md",
-    "input_archive_integrity": "passed; 437 entries; no corrupt members",
-    "selected_python_regression_tests": "63 passed across six targeted modules in 3.61s",
-    "python_compileall": "passed for backend, desktop-agent, browser-agent",
-    "full_python_suite": "not verified; interrupted by runtime limit",
-    "frontend_build_lint_typecheck": "not run; dependencies unavailable in audit environment",
-    "android_build_and_device_acceptance": "not run; Android SDK Platform 36 unavailable",
-    "windows_installer_and_device_acceptance": "not run; Windows host unavailable",
-    "live_gemini": "blocked pending owner-managed GEMINI_API_KEY",
-    "gmail_calendar_oauth": "not implemented in inspected source; no provider adapters or connector registry found",
-    "physical_device_pairing": "not tested",
-    "github_remote_commit": "blocked; archive has no Git metadata",
-    "production_release": "not approved"
-  },
-  "release_package": {
-    "filename": "NEXORA-AI-FINAL-RELEASE-SOURCE.zip",
-    "sha256_sidecar": "NEXORA-AI-FINAL-RELEASE-SOURCE.zip.sha256",
-    "verified_on": "2026-12-13",
-    "zip_integrity": "passed"
-  }
+  "gmail_calendar_excluded": true,
+  "gmail_calendar_in_release_gates": false,
+  "native_binaries_included": false,
+  "zip_file": "NEXORA-AI-FINAL-RELEASE-SOURCE.zip",
+  "packaged_at_utc": "2026-12-28T02:36:46.084729+00:00",
+  "files_count": 368,
+  "manifest_scope": "detached_release_manifest",
+  "packaging_status": "PACKAGED",
+  "checksum_location": "NEXORA-AI-FINAL-RELEASE-SOURCE.zip.sha256",
+  "checksum_note": "Authoritative archive size and SHA-256 checksum match NEXORA-AI-FINAL-RELEASE-SOURCE.zip.sha256. The embedded BUILD-MANIFEST.json inside the ZIP intentionally omits sha256 and size_bytes to avoid circular self-reference.",
+  "size_bytes": 1595179,
+  "sha256": "721c32d1e8041a3cc0152c1d7b6484c24e44ccde0b388ade6d895910b8bf54b5"
 }

@@ -9,6 +9,8 @@ export interface SettingsViewProps {
   voice: any;
   wakeWord: any;
   checkHealth?: () => Promise<void> | void;
+  themeMode?: 'system' | 'dark' | 'light';
+  onThemeModeChange?: (mode: 'system' | 'dark' | 'light') => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -19,6 +21,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   voice,
   wakeWord,
   checkHealth,
+  themeMode = 'system',
+  onThemeModeChange,
 }) => {
   return (
     <section className="module-page">
@@ -48,6 +52,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="chat-error" role="status" style={{ background: "#173d36", borderColor: "#2d6a5c", color: "#a6f4dc" }}>
             Backend configuration updated! Checking connection...
           </div>
+        )}
+
+        {onThemeModeChange && (
+          <>
+            <h3 style={{ marginTop: "24px" }}>Appearance</h3>
+            <p style={{ marginTop: "-4px", marginBottom: "10px" }}>Choose how NEXORA looks. Your preference is saved locally on this device.</p>
+            <div className="voice-settings-grid" style={{ textAlign: "left", marginBottom: "12px" }}>
+              <div className="voice-settings-item">
+                <label htmlFor="settings-theme-mode">Theme Mode</label>
+                <select
+                  id="settings-theme-mode"
+                  value={themeMode}
+                  onChange={e => onThemeModeChange(e.target.value as 'system' | 'dark' | 'light')}
+                >
+                  <option value="system">Follow device (System)</option>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              </div>
+            </div>
+          </>
         )}
 
         <h3 style={{ marginTop: "24px" }}>Voice & Speech Settings</h3>

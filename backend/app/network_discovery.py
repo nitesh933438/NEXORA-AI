@@ -64,8 +64,20 @@ def start_mdns_advertisement(port: int = 8000, host_hint: Optional[str] = None) 
 
     cert_file = (os.getenv("NEXORA_SSL_CERTFILE") or "").strip()
     key_file = (os.getenv("NEXORA_SSL_KEYFILE") or "").strip()
-    if (cert_file and not Path(cert_file).is_file()) or (key_file and not Path(key_file).is_file()):
+    if not cert_file or not key_file:
+        logger.error("TLS cert/key not configured (NEXORA_SSL_CERTFILE / NEXORA_SSL_KEYFILE); skipping mDNS advertisement.")
+        return False
+    cert_path = Path(cert_file)
+    key_path = Path(key_file)
+    if not cert_path.is_file() or not key_path.is_file():
         logger.error("Configured TLS certificate or key file does not exist; skipping mDNS advertisement.")
+        return False
+    try:
+        if "PLACEHOLDER_CERT" in cert_path.read_text(encoding="utf-8", errors="ignore") or cert_path.stat().st_size < 100 or key_path.stat().st_size < 100:
+            logger.error("Configured TLS certificate or key file is invalid or placeholder; skipping mDNS advertisement.")
+            return False
+    except OSError as exc:
+        logger.error("Could not inspect configured TLS files (%s); skipping mDNS advertisement.", exc)
         return False
 
     if _zeroconf_instance is not None:

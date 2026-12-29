@@ -2138,14 +2138,16 @@ function App() {
           { name: "AI Chat" as Page, label: "Chat", icon: MessageSquare },
           { name: "Voice Assistant" as Page, label: "Voice", icon: Mic },
           { name: "My Devices" as Page, label: "Devices", icon: Monitor },
-          { name: "Settings" as Page, label: "Settings", icon: Settings },
+          { name: "Settings" as Page, label: "More", icon: Settings },
         ]).map(({ name, label, icon: Icon }) => (
           <button
             key={name}
             type="button"
             className={`mobile-bottom-nav-item ${active === name ? "active" : ""}`}
-            onClick={() => go(name)}
-            aria-current={active === name ? "page" : undefined}
+            onClick={() => name === "Settings" ? setSidebarOpen(true) : go(name)}
+            aria-current={name !== "Settings" && active === name ? "page" : undefined}
+            aria-expanded={name === "Settings" ? sidebarOpen : undefined}
+            aria-label={name === "Settings" ? "Open more navigation options" : label}
           >
             <Icon size={19} aria-hidden="true" />
             <span>{label}</span>

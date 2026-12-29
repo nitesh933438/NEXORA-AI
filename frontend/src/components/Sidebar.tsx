@@ -36,24 +36,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <X size={20}/>
           </button>
         </div>
-        <div className="workspace-label" id="workspace-nav-heading">WORKSPACE</div>
-        <nav aria-labelledby="workspace-nav-heading">
-          {pages.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              type="button"
-              className={`nav-item ${active === name ? "active" : ""}`}
-              onClick={() => go(name)}
-              aria-current={active === name ? "page" : undefined}
-            >
-              <Icon size={19} aria-hidden="true"/><span>{name}</span>
-            </button>
-          ))}
+        <nav className="sidebar-navigation" aria-label="Workspace navigation">
+          {([
+            { title: "HOME", names: ["Overview", "Daily Assistant"] },
+            { title: "INTELLIGENCE", names: ["AI Chat", "Voice Assistant", "Memory"] },
+            { title: "PRODUCTIVITY", names: ["Tasks & Workflows", "Automation"] },
+            { title: "DEVICES", names: ["My Devices", "Mobile Companion"] },
+            { title: "ADVANCED", names: ["Developer Mode"] },
+            { title: "PREFERENCES", names: ["Settings"] },
+          ] as const).map((group) => {
+            const items = pages.filter(({ name }) => (group.names as readonly string[]).includes(name));
+            if (!items.length) return null;
+            return (
+              <section className="sidebar-nav-group" key={group.title} aria-label={group.title}>
+                <div className="workspace-label">{group.title}</div>
+                {items.map(({ name, icon: Icon }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`nav-item ${active === name ? "active" : ""}`}
+                    onClick={() => go(name)}
+                    aria-current={active === name ? "page" : undefined}
+                  >
+                    <Icon size={19} aria-hidden="true"/><span>{name}</span>
+                  </button>
+                ))}
+              </section>
+            );
+          })}
         </nav>
         <div className="sidebar-bottom">
           <div className="secure-card">
             <ShieldCheck size={20} aria-hidden="true"/>
-            <div><strong>Local workspace</strong><small>Port 3000 Active</small></div>
+            <div><strong>Local workspace</strong><small>Protected local workspace</small></div>
           </div>
           <div className="profile">
             <div className="avatar" aria-hidden="true">N</div>

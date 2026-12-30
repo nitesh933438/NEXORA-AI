@@ -35,7 +35,7 @@ jobs:
       - name: Set up Android SDK Command-Line Tools
         uses: android-actions/setup-android@v3
         with:
-          accept-android-sdk-licenses: false
+          packages: platform-tools
 
       - name: Install Android 16 SDK Platform and Build Tools
         run: |

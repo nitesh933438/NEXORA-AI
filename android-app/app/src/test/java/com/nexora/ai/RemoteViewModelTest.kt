@@ -31,6 +31,8 @@ import org.webrtc.VideoTrack
 import retrofit2.Response
 import java.io.IOException
 
+private fun <T> unsupportedRemoteResponse(): Response<T> = Response.error(501, "".toResponseBody("text/plain".toMediaType()))
+
 private class FakeRemoteApiService : RemoteApiService {
     var serverEmergencyStopped: Boolean = false
     var listSessionsHandler: suspend () -> Response<RemoteSessionsListResponse> = {
@@ -110,6 +112,11 @@ private class FakeRemoteApiService : RemoteApiService {
         emergencyStopCalls.add(request)
         return emergencyStopHandler(request)
     }
+
+    override suspend fun requestRemoteControl(sessionId: String, request: RequestControlBody): Response<RemoteSessionSummary> = unsupportedRemoteResponse()
+    override suspend fun submitRemoteInput(sessionId: String, request: RemoteInputSubmitRequest): Response<RemoteInputResponse> = unsupportedRemoteResponse()
+    override suspend fun registerPushToken(request: PushTokenRegisterRequest): Response<PushTokenRegisterResponse> = unsupportedRemoteResponse()
+    override suspend fun getConnectivityStatus(): Response<ConnectivityStatusResponse> = unsupportedRemoteResponse()
 }
 
 private class FakePeerSession(

@@ -32,6 +32,9 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Set up Android SDK Command-Line Tools
+        uses: android-actions/setup-android@v3
+
       - name: Install Android 16 SDK Platform and Build Tools
         run: |
           yes | sdkmanager --licenses

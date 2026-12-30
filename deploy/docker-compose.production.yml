@@ -1,23 +1,9 @@
-# NEXORA AI Production Cloud Control Plane Stack (Phase 8)
+# NEXORA AI Cloud Control Plane Stack
+# Runtime persistence is SQLite WAL; Redis provides shared rate-limit coordination.
+# PostgreSQL migration tooling exists, but PostgreSQL is NOT an active runtime adapter yet.
 # Gmail and Google Calendar remain strictly excluded.
 
 services:
-  postgres:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: nexora
-      POSTGRES_USER: nexora
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
-    volumes:
-      - nexora_pgdata:/var/lib/postgresql/data
-      - ../backend/app/migrations:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -45,8 +31,6 @@ services:
     env_file:
       - ../.env.production
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     environment:
@@ -54,7 +38,7 @@ services:
       NEXORA_DATA_DIR: /app/data
       NEXORA_DB_PATH: /app/data/nexora.db
       NEXORA_RATE_LIMIT_BACKEND: redis
-      DATABASE_URL: postgresql://nexora:${POSTGRES_PASSWORD}@postgres:5432/nexora
+      NEXORA_RATE_LIMIT_FAILURE_MODE: fail_closed
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - nexora_appdata:/app/data
@@ -83,7 +67,6 @@ services:
       - caddy_config:/config
 
 volumes:
-  nexora_pgdata:
   nexora_redisdata:
   nexora_appdata:
   caddy_data:

@@ -1,6 +1,7 @@
 package com.nexora.ai.proactive
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -52,6 +53,7 @@ object PushNotificationHelper {
         }
     }
 
+    @SuppressLint("MissingPermission")
     fun showCompanionNotification(
         context: Context,
         notificationId: Int,
@@ -76,6 +78,12 @@ object PushNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        // Permission can be revoked between the explicit check above and notify().
+        // Treat that race as a dropped notification rather than crashing the app.
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (_: SecurityException) {
+            // Notification permission was revoked while this notification was being posted.
+        }
     }
 }

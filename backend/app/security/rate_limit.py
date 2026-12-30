@@ -558,6 +558,14 @@ def check_request_rate_limit(
 
     if decision is not None:
         pass
+    elif backend == "redis" and failure_mode == "fail_closed":
+        # Redis is the configured shared limiter in production. Do not silently
+        # fall back to per-process SQLite when the shared store is unavailable.
+        raise HTTPException(
+            status_code=503,
+            detail="Shared request-throttling storage is temporarily unavailable. Please retry shortly.",
+            headers={"Retry-After": "5"},
+        )
     elif backend == "memory":
         decision = _MEMORY_STORE.check_and_record(
             bucket_key,

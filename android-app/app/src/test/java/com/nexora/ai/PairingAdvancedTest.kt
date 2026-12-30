@@ -55,6 +55,8 @@ import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
+private fun <T> unsupportedPairingResponse(): Response<T> = Response.error(501, "".toResponseBody("text/plain".toMediaType()))
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingAdvancedTest {
 
@@ -225,6 +227,19 @@ class PairingAdvancedTest {
             override suspend fun cancelVoiceCommand(commandId: String): Response<MobileVoiceCommandCancelResponse> {
                 return Response.success(MobileVoiceCommandCancelResponse(commandId, "dev_test", "cancelled"))
             }
+
+            override suspend fun converseUnified(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.MobileConverseResponse>()
+            override suspend fun converseUnifiedStream(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<okhttp3.ResponseBody>()
+            override suspend fun getCompanionActionStatus(actionId: String) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionDesktopActionStatusResponse>()
+            override suspend fun decideCompanionAction(request: com.nexora.ai.data.models.CompanionActionDecisionRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionActionDecisionResponse>()
+            override suspend fun listCompanionMemories(query: String?, category: String?, limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryListResponse>()
+            override suspend fun createCompanionMemory(request: com.nexora.ai.data.models.CompanionMemoryCreateRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryDto>()
+            override suspend fun deleteCompanionMemory(memoryId: String) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun getCompanionPreferences() = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun updateCompanionPreferences(request: com.nexora.ai.data.models.CompanionPreferencesPatchRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun enqueueOfflineAction(request: com.nexora.ai.data.models.OfflineQueueEnqueueRequest) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun replayOfflineQueue(limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.OfflineQueueReplayResponse>()
+            override suspend fun getCrossDeviceOverview() = unsupportedPairingResponse<com.nexora.ai.data.models.CrossDeviceOverviewResponse>()
 }
 
         val apiClient = ApiClient { null }
@@ -316,6 +331,19 @@ class PairingAdvancedTest {
             override suspend fun cancelVoiceCommand(commandId: String): Response<MobileVoiceCommandCancelResponse> {
                 return Response.success(MobileVoiceCommandCancelResponse(commandId, "dev_test", "cancelled"))
             }
+
+            override suspend fun converseUnified(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.MobileConverseResponse>()
+            override suspend fun converseUnifiedStream(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<okhttp3.ResponseBody>()
+            override suspend fun getCompanionActionStatus(actionId: String) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionDesktopActionStatusResponse>()
+            override suspend fun decideCompanionAction(request: com.nexora.ai.data.models.CompanionActionDecisionRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionActionDecisionResponse>()
+            override suspend fun listCompanionMemories(query: String?, category: String?, limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryListResponse>()
+            override suspend fun createCompanionMemory(request: com.nexora.ai.data.models.CompanionMemoryCreateRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryDto>()
+            override suspend fun deleteCompanionMemory(memoryId: String) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun getCompanionPreferences() = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun updateCompanionPreferences(request: com.nexora.ai.data.models.CompanionPreferencesPatchRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun enqueueOfflineAction(request: com.nexora.ai.data.models.OfflineQueueEnqueueRequest) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun replayOfflineQueue(limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.OfflineQueueReplayResponse>()
+            override suspend fun getCrossDeviceOverview() = unsupportedPairingResponse<com.nexora.ai.data.models.CrossDeviceOverviewResponse>()
 }
 
         val apiClient = ApiClient { null }
@@ -470,6 +498,19 @@ class PairingAdvancedTest {
             override suspend fun cancelVoiceCommand(commandId: String): Response<MobileVoiceCommandCancelResponse> {
                 return Response.success(MobileVoiceCommandCancelResponse(commandId, "dev_test", "cancelled"))
             }
+
+            override suspend fun converseUnified(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.MobileConverseResponse>()
+            override suspend fun converseUnifiedStream(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<okhttp3.ResponseBody>()
+            override suspend fun getCompanionActionStatus(actionId: String) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionDesktopActionStatusResponse>()
+            override suspend fun decideCompanionAction(request: com.nexora.ai.data.models.CompanionActionDecisionRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionActionDecisionResponse>()
+            override suspend fun listCompanionMemories(query: String?, category: String?, limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryListResponse>()
+            override suspend fun createCompanionMemory(request: com.nexora.ai.data.models.CompanionMemoryCreateRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryDto>()
+            override suspend fun deleteCompanionMemory(memoryId: String) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun getCompanionPreferences() = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun updateCompanionPreferences(request: com.nexora.ai.data.models.CompanionPreferencesPatchRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun enqueueOfflineAction(request: com.nexora.ai.data.models.OfflineQueueEnqueueRequest) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun replayOfflineQueue(limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.OfflineQueueReplayResponse>()
+            override suspend fun getCrossDeviceOverview() = unsupportedPairingResponse<com.nexora.ai.data.models.CrossDeviceOverviewResponse>()
 }
 
         val apiClient = ApiClient { null }
@@ -530,6 +571,19 @@ class PairingAdvancedTest {
             override suspend fun cancelVoiceCommand(commandId: String): Response<MobileVoiceCommandCancelResponse> {
                 return Response.success(MobileVoiceCommandCancelResponse(commandId, "dev_test", "cancelled"))
             }
+
+            override suspend fun converseUnified(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.MobileConverseResponse>()
+            override suspend fun converseUnifiedStream(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<okhttp3.ResponseBody>()
+            override suspend fun getCompanionActionStatus(actionId: String) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionDesktopActionStatusResponse>()
+            override suspend fun decideCompanionAction(request: com.nexora.ai.data.models.CompanionActionDecisionRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionActionDecisionResponse>()
+            override suspend fun listCompanionMemories(query: String?, category: String?, limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryListResponse>()
+            override suspend fun createCompanionMemory(request: com.nexora.ai.data.models.CompanionMemoryCreateRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryDto>()
+            override suspend fun deleteCompanionMemory(memoryId: String) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun getCompanionPreferences() = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun updateCompanionPreferences(request: com.nexora.ai.data.models.CompanionPreferencesPatchRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun enqueueOfflineAction(request: com.nexora.ai.data.models.OfflineQueueEnqueueRequest) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun replayOfflineQueue(limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.OfflineQueueReplayResponse>()
+            override suspend fun getCrossDeviceOverview() = unsupportedPairingResponse<com.nexora.ai.data.models.CrossDeviceOverviewResponse>()
 }
 
         val apiClient = ApiClient { null }
@@ -584,6 +638,19 @@ class PairingAdvancedTest {
             override suspend fun cancelVoiceCommand(commandId: String): Response<MobileVoiceCommandCancelResponse> {
                 return Response.success(MobileVoiceCommandCancelResponse(commandId, "dev_test", "cancelled"))
             }
+
+            override suspend fun converseUnified(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.MobileConverseResponse>()
+            override suspend fun converseUnifiedStream(request: com.nexora.ai.data.models.MobileConverseRequest) = unsupportedPairingResponse<okhttp3.ResponseBody>()
+            override suspend fun getCompanionActionStatus(actionId: String) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionDesktopActionStatusResponse>()
+            override suspend fun decideCompanionAction(request: com.nexora.ai.data.models.CompanionActionDecisionRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionActionDecisionResponse>()
+            override suspend fun listCompanionMemories(query: String?, category: String?, limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryListResponse>()
+            override suspend fun createCompanionMemory(request: com.nexora.ai.data.models.CompanionMemoryCreateRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionMemoryDto>()
+            override suspend fun deleteCompanionMemory(memoryId: String) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun getCompanionPreferences() = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun updateCompanionPreferences(request: com.nexora.ai.data.models.CompanionPreferencesPatchRequest) = unsupportedPairingResponse<com.nexora.ai.data.models.CompanionPreferencesDto>()
+            override suspend fun enqueueOfflineAction(request: com.nexora.ai.data.models.OfflineQueueEnqueueRequest) = unsupportedPairingResponse<Map<String, Any?>>()
+            override suspend fun replayOfflineQueue(limit: Int) = unsupportedPairingResponse<com.nexora.ai.data.models.OfflineQueueReplayResponse>()
+            override suspend fun getCrossDeviceOverview() = unsupportedPairingResponse<com.nexora.ai.data.models.CrossDeviceOverviewResponse>()
 }
 
         val apiClient = ApiClient { null }

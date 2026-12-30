@@ -219,7 +219,7 @@ class Phase2SemanticMemoryTests(unittest.TestCase):
         calls_after_index = len(api_calls)
         self.assertEqual(calls_after_index, 2)
         self.assertEqual(api_calls[0]["model"], "gemini-embedding-2")
-        self.assertEqual(api_calls[0]["config"]["output_dimensionality"], 4)
+        self.assertEqual(getattr(api_calls[0]["config"], "output_dimensionality", None), 4)
 
         # Query uses different vocabulary ("Tokyo itinerary travel") -> matched via semantic cosine similarity!
         res = personal_intelligence.retrieve_relevant_memories(

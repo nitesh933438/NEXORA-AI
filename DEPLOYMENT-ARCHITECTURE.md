@@ -47,3 +47,10 @@ NEXORA AI supports two primary runtime deployment topologies:
 - **Restore backup safely (creates a pre-restore safety snapshot automatically):**
   `python3 -m backend.app.db_backup restore <backup_file.db> --force`
 
+## Cloud Runtime Database Boundary (Current)
+
+The production Compose stack uses the same SQLite WAL runtime as the FastAPI application, stored on the persistent `nexora_appdata` volume. Redis is used for shared rate-limit coordination. Caddy terminates TLS and proxies HTTPS, WebSockets, and SSE; Coturn provides the configured STUN/TURN service.
+
+**PostgreSQL/pgvector is not an active application runtime backend.** `backend/app/postgres_migration.py` is a one-time migration utility and does not replace the SQLite connection layer used across application modules. Do not set `DATABASE_URL` or deploy a PostgreSQL service as though the application has cut over. A future PostgreSQL rollout requires a complete storage adapter, full schema/index migrations, and real PostgreSQL integration tests before deployment.
+
+Production Compose configures Redis rate limiting with `fail_closed`; if the shared Redis limiter is unavailable, requests requiring throttling receive HTTP 503 rather than silently using per-process SQLite state.

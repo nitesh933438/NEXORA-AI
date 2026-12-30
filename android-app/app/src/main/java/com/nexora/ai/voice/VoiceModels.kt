@@ -1,5 +1,9 @@
 package com.nexora.ai.voice
 
+import com.nexora.ai.data.models.CompanionClarificationQuestionDto
+import com.nexora.ai.data.models.CompanionPendingApprovalDto
+import com.nexora.ai.data.models.CompanionToolExecutionDto
+
 enum class VoiceSessionState {
     IDLE,
     REQUESTING_PERMISSION,
@@ -38,6 +42,16 @@ data class PendingVoiceConfirmation(
     val paramsHash: String?
 )
 
+data class CompanionChatMessage(
+    val id: String,
+    val role: String, // "user" or "assistant"
+    val text: String,
+    val inputMode: String = "voice",
+    val isStreaming: Boolean = false,
+    val toolExecutions: List<CompanionToolExecutionDto> = emptyList(),
+    val clarificationQuestions: List<CompanionClarificationQuestionDto> = emptyList()
+)
+
 data class VoiceUiState(
     val sessionState: VoiceSessionState = VoiceSessionState.IDLE,
     val micPermissionGranted: Boolean = false,
@@ -50,12 +64,19 @@ data class VoiceUiState(
     val partialTranscript: String = "",
     val finalTranscript: String = "",
     val lastAssistantResponse: String = "",
-    val statusMessage: String = "Ready. Tap Listen or hold Push-to-Talk to speak.",
+    val statusMessage: String = "Ready. Tap Listen, hold Push-to-Talk, or type a message.",
     val errorMessage: String? = null,
     val networkRetriesUsed: Int = 0,
     val pendingConfirmation: PendingVoiceConfirmation? = null,
-    val settings: VoiceSettings = VoiceSettings()
+    val settings: VoiceSettings = VoiceSettings(),
+    val conversationId: String? = null,
+    val chatMessages: List<CompanionChatMessage> = emptyList(),
+    val pendingApprovals: List<CompanionPendingApprovalDto> = emptyList(),
+    val isStreamingReply: Boolean = false,
+    val thinkingMessage: String? = null,
+    val lastInputMode: String = "voice"
 )
+
 
 object VoiceLanguageDetector {
     private val devanagariRegex = Regex("[\u0900-\u097F]")

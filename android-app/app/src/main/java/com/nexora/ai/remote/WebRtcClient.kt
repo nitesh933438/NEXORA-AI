@@ -13,6 +13,7 @@ import org.webrtc.RtpReceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -28,6 +29,7 @@ interface RemotePeerSession {
         onFailure: (String) -> Unit
     )
     fun addRemoteIceCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int?)
+    fun sendInputFrame(jsonPayload: String): Boolean = false
     fun close()
 }
 
@@ -36,14 +38,16 @@ interface RemotePeerSessionCallbacks {
     fun onPeerConnectionStateChanged(state: PeerConnection.PeerConnectionState)
     fun onIceConnectionStateChanged(state: PeerConnection.IceConnectionState)
     fun onRemoteVideoTrack(videoTrack: VideoTrack)
+    fun onDataChannelStateChanged(isOpen: Boolean) {}
     fun onPeerError(message: String)
 }
 
 /**
- * View-only Android WebRTC client.
- * - Strictly receives remote desktop video (never creates local audio/camera tracks or input channels).
+ * Android WebRTC client.
+ * - Receives remote desktop video stream.
+ * - Supports strictly scoped 'nexora-remote-input' DataChannel when opened by PC peer;
+ *   closes any unexpected DataChannels cleanly.
  * - Buffers remote ICE candidates until setRemoteDescription(offer) completes.
- * - Guarded one-time PeerConnectionFactory initialization and idempotent close().
  */
 class WebRtcClient(
     private val context: Context,
@@ -55,6 +59,8 @@ class WebRtcClient(
     private val rootEglBase: EglBase = EglBase.create()
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
+    @Volatile
+    private var inputDataChannel: DataChannel? = null
 
     init {
         ensureFactoryInitialized(context.applicationContext)
@@ -113,8 +119,30 @@ class WebRtcClient(
             override fun onRemoveStream(stream: MediaStream?) {}
 
             override fun onDataChannel(dc: DataChannel?) {
-                // View-only phase: close any unexpected data channels cleanly rather than accepting remote input channels.
-                dc?.close()
+                if (dc == null) return
+                if (closed.get() || dc.label() != ALLOWED_INPUT_CHANNEL_LABEL) {
+                    dc.close()
+                    return
+                }
+                inputDataChannel?.let { old ->
+                    try {
+                        old.unregisterObserver()
+                        old.close()
+                    } catch (_: Exception) {
+                    }
+                }
+                inputDataChannel = dc
+                dc.registerObserver(object : DataChannel.Observer {
+                    override fun onBufferedAmountChange(previousAmount: Long) {}
+                    override fun onStateChange() {
+                        val open = dc.state() == DataChannel.State.OPEN
+                        if (!closed.get()) {
+                            callbacks.onDataChannelStateChanged(open)
+                        }
+                    }
+                    override fun onMessage(buffer: DataChannel.Buffer?) {}
+                })
+                callbacks.onDataChannelStateChanged(dc.state() == DataChannel.State.OPEN)
             }
 
             override fun onRenegotiationNeeded() {}
@@ -136,6 +164,19 @@ class WebRtcClient(
 
         peerConnection = pc
         return pc != null
+    }
+
+    override fun sendInputFrame(jsonPayload: String): Boolean {
+        if (closed.get()) return false
+        val dc = inputDataChannel ?: return false
+        if (dc.state() != DataChannel.State.OPEN) return false
+        return try {
+            val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
+            val buffer = DataChannel.Buffer(ByteBuffer.wrap(bytes), false)
+            dc.send(buffer)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun setRemoteOfferAndCreateAnswer(
@@ -232,6 +273,19 @@ class WebRtcClient(
         if (!closed.compareAndSet(false, true)) return
         iceBuffer.reset()
         try {
+            inputDataChannel?.unregisterObserver()
+        } catch (_: Exception) {
+        }
+        try {
+            inputDataChannel?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            inputDataChannel?.dispose()
+        } catch (_: Exception) {
+        }
+        inputDataChannel = null
+        try {
             peerConnection?.close()
         } catch (_: Exception) {
         }
@@ -252,6 +306,7 @@ class WebRtcClient(
     }
 
     companion object {
+        const val ALLOWED_INPUT_CHANNEL_LABEL = "nexora-remote-input"
         private val initLock = Any()
 
         @Volatile

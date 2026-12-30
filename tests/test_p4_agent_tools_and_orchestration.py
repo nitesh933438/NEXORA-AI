@@ -92,13 +92,31 @@ class TestPhase4AgentToolsAndSecurity(unittest.TestCase):
             "list_running_processes",
             "list_installed_applications",
             "get_agent_status",
+            # Phase 2 connected JARVIS tools
+            "list_allowlisted_apps",
+            "list_allowed_browser_hosts",
+            "list_open_windows",
+            "list_workspace_files",
+            "read_workspace_file",
+            "list_reminders",
+            "list_automation_jobs",
+            "create_task",
+            "complete_task",
+            "create_reminder",
+            "request_launch_app",
+            "request_focus_window",
+            "request_desktop_notification",
+            "request_workspace_write",
+            "request_browser_action",
+            "plan_and_schedule_automation",
+            "execute_automation_plan",
         }
         self.assertEqual(
             set(APPROVED_TOOLS.keys()),
             expected_tools,
         )
         declarations = build_gemini_tool_declarations()
-        self.assertEqual(len(declarations), 17)
+        self.assertEqual(len(declarations), len(expected_tools))
         names = {d["name"] for d in declarations}
         self.assertEqual(
             names,

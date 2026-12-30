@@ -752,12 +752,22 @@ class RemoteControlSessionManager:
                 "message_id": clean_msg_id,
                 "timestamp_utc": _now_iso(),
             }
-            return {
-                "ok": True,
-                "session_id": session_id,
-                "message_id": clean_msg_id,
-                "status": sess.status,
-            }
+            target_device_id = sess.device_id
+            offer_snapshot = dict(sess.offer_sdp)
+            sess_status = sess.status
+
+        _emit_remote_companion_event(
+            device_id=target_device_id,
+            event_type="remote.offer",
+            payload={"session_id": session_id, "offer_sdp": offer_snapshot},
+            custom_db_path=custom_db_path,
+        )
+        return {
+            "ok": True,
+            "session_id": session_id,
+            "message_id": clean_msg_id,
+            "status": sess_status,
+        }
 
     def submit_pc_ice_candidate(
         self,
@@ -796,11 +806,20 @@ class RemoteControlSessionManager:
             validated_ice["message_id"] = clean_msg_id
             validated_ice["seq"] = len(sess.pc_ice_candidates) + 1
             sess.pc_ice_candidates.append(validated_ice)
-            return {
-                "ok": True,
-                "session_id": session_id,
-                "seq": validated_ice["seq"],
-            }
+            target_device_id = sess.device_id
+            ice_snapshot = dict(validated_ice)
+
+        _emit_remote_companion_event(
+            device_id=target_device_id,
+            event_type="remote.ice",
+            payload={"session_id": session_id, "candidate": ice_snapshot},
+            custom_db_path=custom_db_path,
+        )
+        return {
+            "ok": True,
+            "session_id": session_id,
+            "seq": ice_snapshot["seq"],
+        }
 
     def poll_signals_for_primary(
         self,
@@ -1000,6 +1019,22 @@ class RemoteControlSessionManager:
         )
         out = self._serialize_session(sess)
         out["agent_capability_synced"] = agent_synced
+        _emit_remote_companion_event(
+            device_id=sess.device_id,
+            event_type="remote.control_status",
+            payload={
+                "session_id": session_id,
+                "mode": "remote_control",
+                "remote_control_enabled": True,
+                "allow_mouse": bool(allow_mouse),
+                "allow_keyboard": bool(allow_keyboard),
+                "capability_id": cap.capability_id,
+            },
+            send_fcm_fallback=True,
+            fcm_title="NEXORA Remote Control Approved",
+            fcm_body="Your PC granted temporary remote mouse/keyboard control.",
+            custom_db_path=custom_db_path,
+        )
         return out
 
     def revoke_remote_control(
@@ -1031,6 +1066,17 @@ class RemoteControlSessionManager:
             method="POST",
             status="revoked_to_view_only",
             details=f"session_id={session_id} reason={reason[:160]}",
+            custom_db_path=custom_db_path,
+        )
+        _emit_remote_companion_event(
+            device_id=sess.device_id,
+            event_type="remote.control_status",
+            payload={
+                "session_id": session_id,
+                "mode": "view_only",
+                "remote_control_enabled": False,
+                "reason": reason[:160],
+            },
             custom_db_path=custom_db_path,
         )
         return self._serialize_session(sess)
@@ -1627,6 +1673,34 @@ class RemoteControlSessionManager:
             "agent_emergency_stopped": windows_agent_manager.is_emergency_stopped,
             "timestamp_utc": _now_iso(),
         }
+
+
+def _emit_remote_companion_event(
+    *,
+    device_id: str,
+    event_type: str,
+    payload: dict[str, Any],
+    send_fcm_fallback: bool = False,
+    fcm_title: str | None = None,
+    fcm_body: str | None = None,
+    custom_db_path: Path | None = None,
+) -> None:
+    try:
+        try:
+            from .cloud_connectivity import companion_push_hub
+        except ImportError:
+            from backend.app.cloud_connectivity import companion_push_hub
+        companion_push_hub.emit_to_device(
+            device_id=device_id,
+            event_type=event_type,
+            payload=payload,
+            send_fcm_fallback=send_fcm_fallback,
+            fcm_title=fcm_title,
+            fcm_body=fcm_body,
+            custom_db_path=custom_db_path,
+        )
+    except Exception:
+        pass
 
 
 remote_session_manager = RemoteControlSessionManager()

@@ -128,3 +128,97 @@ def get_system_observability_report(custom_path: Optional[Path] = None) -> dict[
         "sync_domains": {d["domain"]: d["count"] for d in sync_domains},
         "offline_queue": {q["status"]: q["count"] for q in offline_q},
     }
+
+
+def get_readiness_snapshot(custom_path: Optional[Path] = None) -> dict[str, Any]:
+    """Evaluate readiness of SQLite/PostgreSQL persistence, Redis coordination, and agent connectivity."""
+    db_ok = False
+    db_error = None
+    try:
+        with get_db_connection(custom_path) as conn:
+            conn.execute("SELECT 1").fetchone()
+            db_ok = True
+    except Exception as exc:
+        db_error = type(exc).__name__
+
+    try:
+        from backend.app.postgres_migration import detect_database_backend
+    except ImportError:
+        from .postgres_migration import detect_database_backend
+
+    try:
+        from backend.app.redis_store import redis_coordination_store
+    except ImportError:
+        from .redis_store import redis_coordination_store
+
+    try:
+        from backend.app.cloud_connectivity import cloud_agent_tunnel_registry, companion_push_hub
+    except ImportError:
+        from .cloud_connectivity import cloud_agent_tunnel_registry, companion_push_hub
+
+    try:
+        from backend.app.services.agent_client import windows_agent_manager
+    except ImportError:
+        from .services.agent_client import windows_agent_manager
+
+    db_backend = detect_database_backend()
+    redis_health = redis_coordination_store.check_health()
+    tunnels_online = int(
+        (cloud_agent_tunnel_registry.list_tunnels(custom_db_path=custom_path) or {}).get("connected_count", 0)
+    )
+    companion_devices = len(companion_push_hub.active_device_ids())
+
+    return {
+        "ready": db_ok,
+        "status": "ready" if db_ok else "not_ready",
+        "timestamp_utc": now_iso(),
+        "database": {
+            "ok": db_ok,
+            "error": db_error,
+            **db_backend,
+        },
+        "redis": redis_health,
+        "connectivity": {
+            "cloud_agent_tunnels_online": tunnels_online,
+            "companion_ws_devices": companion_devices,
+            "emergency_stop_active": bool(windows_agent_manager.is_emergency_stopped),
+        },
+    }
+
+
+def render_prometheus_metrics(custom_path: Optional[Path] = None) -> str:
+    """Render Prometheus text exposition telemetry without leaking PII or secrets."""
+    readiness = get_readiness_snapshot(custom_path=custom_path)
+    report = get_system_observability_report(custom_path=custom_path)
+    conn_info = readiness["connectivity"]
+    db_info = readiness["database"]
+    redis_info = readiness["redis"]
+
+    lines = [
+        "# HELP nexora_backend_up Backend readiness state (1=ready, 0=not_ready)",
+        "# TYPE nexora_backend_up gauge",
+        f"nexora_backend_up {1 if readiness['ready'] else 0}",
+        "# HELP nexora_database_size_bytes Local SQLite WAL database size in bytes",
+        "# TYPE nexora_database_size_bytes gauge",
+        f"nexora_database_size_bytes {int(report.get('database_size_bytes') or 0)}",
+        "# HELP nexora_cloud_agent_tunnels_online Connected outbound WSS desktop agents",
+        "# TYPE nexora_cloud_agent_tunnels_online gauge",
+        f"nexora_cloud_agent_tunnels_online {int(conn_info['cloud_agent_tunnels_online'])}",
+        "# HELP nexora_companion_ws_devices Connected companion WebSocket device count",
+        "# TYPE nexora_companion_ws_devices gauge",
+        f"nexora_companion_ws_devices {int(conn_info['companion_ws_devices'])}",
+        "# HELP nexora_emergency_stop_active Emergency Stop lock state (1=locked, 0=clear)",
+        "# TYPE nexora_emergency_stop_active gauge",
+        f"nexora_emergency_stop_active {1 if conn_info['emergency_stop_active'] else 0}",
+        "# HELP nexora_redis_available Redis coordination availability (1=available, 0=fallback)",
+        "# TYPE nexora_redis_available gauge",
+        f"nexora_redis_available {1 if redis_info.get('available') else 0}",
+        "# HELP nexora_postgres_configured Whether DATABASE_URL targets PostgreSQL (1=yes, 0=no)",
+        "# TYPE nexora_postgres_configured gauge",
+        f"nexora_postgres_configured {1 if db_info.get('backend') == 'postgresql' else 0}",
+    ]
+    for status_name, cnt in sorted((report.get("offline_queue") or {}).items()):
+        safe_status = "".join(ch for ch in str(status_name) if ch.isalnum() or ch == "_") or "unknown"
+        lines.append(f'nexora_offline_queue_items{{status="{safe_status}"}} {int(cnt)}')
+    return "\n".join(lines) + "\n"
+

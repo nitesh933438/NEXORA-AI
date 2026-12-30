@@ -376,6 +376,153 @@ def list_offline_sync_queue(
     return [dict(r) for r in rows]
 
 
+def replay_offline_sync_queue(
+    *,
+    principal: PairedDevicePrincipal,
+    limit: int = 50,
+    custom_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Idempotently replay queued or retryable offline actions for the authenticated device."""
+    init_cross_device_sync_schema(custom_path)
+    bound = max(1, min(int(limit or 50), 100))
+    ts = now_iso()
+
+    with get_db_connection(custom_path) as conn:
+        rows = conn.execute(
+            """SELECT * FROM cross_device_offline_queue
+               WHERE device_id = ?
+                 AND status IN ('queued', 'failed')
+                 AND retry_count < max_retries
+               ORDER BY queued_at_utc ASC
+               LIMIT ?""",
+            (principal.device_id, bound),
+        ).fetchall()
+
+    replayed: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+
+    for row in rows:
+        qid = row["queue_id"]
+        domain = row["domain"]
+        action_type = row["action_type"]
+        retry_count = int(row["retry_count"] or 0)
+        max_retries = int(row["max_retries"] or 5)
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("Offline queue payload must be a JSON object.")
+
+            outcome: dict[str, Any]
+            if action_type == "sync_record" or ("record_id" in payload and domain in SUPPORTED_SYNC_DOMAINS):
+                outcome = synchronize_domain_records(
+                    principal=principal,
+                    domain=domain,
+                    records=[payload],
+                    custom_path=custom_path,
+                )
+            elif domain == "memories" and action_type == "create_memory":
+                try:
+                    from backend.app.personal_intelligence import create_personal_memory
+                except ImportError:
+                    from .personal_intelligence import create_personal_memory
+                created = create_personal_memory(
+                    content=str(payload.get("content") or ""),
+                    category=str(payload.get("category") or "user_preferences"),
+                    scope=str(payload.get("scope") or "global"),
+                    project_id=payload.get("project_id"),
+                    dedupe=True,
+                    custom_path=custom_path,
+                )
+                outcome = {"memory_id": created.get("id"), "duplicate": bool(created.get("duplicate_detected"))}
+            elif domain == "reminders" and action_type == "complete_reminder":
+                try:
+                    from backend.app.smart_reminders import complete_reminder
+                except ImportError:
+                    from .smart_reminders import complete_reminder
+                rem = complete_reminder(str(payload.get("reminder_id") or ""), custom_path=custom_path)
+                outcome = {"reminder_id": rem.get("id"), "status": rem.get("status")}
+            elif domain == "notification_preferences" and action_type == "update_preferences":
+                try:
+                    from backend.app.smart_reminders import update_extended_intelligence_preferences
+                except ImportError:
+                    from .smart_reminders import update_extended_intelligence_preferences
+                prefs = update_extended_intelligence_preferences(payload, custom_path=custom_path)
+                outcome = {"updated_at": prefs.get("updated_at")}
+            else:
+                # Persist generic sync state under domain + queue_id so replay remains deterministic
+                if domain not in SUPPORTED_SYNC_DOMAINS:
+                    raise ValueError(f"Unsupported offline queue domain '{domain}'.")
+                outcome = synchronize_domain_records(
+                    principal=principal,
+                    domain=domain,
+                    records=[
+                        {
+                            "record_id": str(payload.get("record_id") or qid),
+                            "version": int(payload.get("version") or 1),
+                            "payload": payload,
+                        }
+                    ],
+                    custom_path=custom_path,
+                )
+
+            with get_db_connection(custom_path) as conn:
+                conn.execute(
+                    """UPDATE cross_device_offline_queue
+                       SET status = 'synced', last_attempt_at_utc = ?, last_error = ''
+                       WHERE queue_id = ?""",
+                    (ts, qid),
+                )
+                conn.commit()
+            replayed.append(
+                {
+                    "queue_id": qid,
+                    "idempotency_key": row["idempotency_key"],
+                    "domain": domain,
+                    "action_type": action_type,
+                    "outcome": outcome,
+                }
+            )
+        except Exception as exc:
+            next_retry = retry_count + 1
+            next_status = "exhausted_retries" if next_retry >= max_retries else "failed"
+            err_msg = _sanitize_text(str(exc), 300)
+            with get_db_connection(custom_path) as conn:
+                conn.execute(
+                    """UPDATE cross_device_offline_queue
+                       SET status = ?, retry_count = ?, last_error = ?, last_attempt_at_utc = ?
+                       WHERE queue_id = ?""",
+                    (next_status, next_retry, err_msg, ts, qid),
+                )
+                conn.commit()
+            failed.append(
+                {
+                    "queue_id": qid,
+                    "idempotency_key": row["idempotency_key"],
+                    "status": next_status,
+                    "retry_count": next_retry,
+                    "error": err_msg,
+                }
+            )
+
+    record_security_audit_event(
+        event_type="cross_device_offline_replay",
+        actor_id=principal.device_id,
+        scope_required=PermissionScope.APP_OPERATIONS,
+        endpoint="/cross-device/offline-queue/replay",
+        method="POST",
+        status="success" if not failed else "partial",
+        details=f"replayed={len(replayed)} failed={len(failed)}",
+        custom_db_path=custom_path,
+    )
+    return {
+        "replayed_count": len(replayed),
+        "failed_count": len(failed),
+        "replayed": replayed,
+        "failed": failed,
+        "processed_at_utc": ts,
+    }
+
+
 def create_webrtc_session(
     *,
     principal: PairedDevicePrincipal,

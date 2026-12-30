@@ -64,6 +64,13 @@ data class RemoteSessionSummary(
     @SerializedName("mode") val mode: String = "view_only",
     @SerializedName("view_only") val viewOnly: Boolean = true,
     @SerializedName("remote_control_enabled") val remoteControlEnabled: Boolean = false,
+    @SerializedName("allow_mouse") val allowMouse: Boolean = false,
+    @SerializedName("allow_keyboard") val allowKeyboard: Boolean = false,
+    @SerializedName("capability_id") val capabilityId: String? = null,
+    @SerializedName("capability_expires_at_utc") val capabilityExpiresAtUtc: String? = null,
+    @SerializedName("remote_control_requested") val remoteControlRequested: Boolean = false,
+    @SerializedName("remote_control_request_note") val remoteControlRequestNote: String? = null,
+    @SerializedName("input_events_processed") val inputEventsProcessed: Int = 0,
     @SerializedName("mobile_joined") val mobileJoined: Boolean = false,
     @SerializedName("has_offer") val hasOffer: Boolean = false,
     @SerializedName("has_answer") val hasAnswer: Boolean = false,
@@ -129,6 +136,24 @@ data class IceSubmitResponse(
     @SerializedName("seq") val seq: Int? = null
 )
 
+data class RequestControlBody(
+    @SerializedName("note") val note: String = "Requested mouse and keyboard control from Android companion."
+)
+
+data class RemoteInputSubmitRequest(
+    @SerializedName("event_id") val eventId: String,
+    @SerializedName("capability_id") val capabilityId: String? = null,
+    @SerializedName("kind") val kind: String,
+    @SerializedName("input_event") val inputEvent: Map<String, @JvmSuppressWildcards Any>
+)
+
+data class RemoteInputResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("session_id") val sessionId: String? = null,
+    @SerializedName("event_id") val eventId: String? = null,
+    @SerializedName("kind") val kind: String? = null
+)
+
 data class EmergencyStopRequest(
     @SerializedName("reason") val reason: String = "Emergency stop triggered from Android companion."
 )
@@ -138,4 +163,32 @@ data class EmergencyStopResponse(
     @SerializedName("terminated_sessions") val terminatedSessions: Int = 0,
     @SerializedName("reason") val reason: String? = null,
     @SerializedName("agent_state") val agentState: String? = null
+)
+
+data class PushTokenRegisterRequest(
+    @SerializedName("fcm_token") val fcmToken: String,
+    @SerializedName("platform") val platform: String = "android",
+    @SerializedName("app_version") val appVersion: String = "1.0.0"
+)
+
+data class PushTokenRegisterResponse(
+    @SerializedName("registered") val registered: Boolean = false,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("fcm_configured") val fcmConfigured: Boolean = false
+)
+
+data class TunnelSummaryDto(
+    @SerializedName("connected_count") val connectedCount: Int = 0
+)
+
+data class FcmStatusDto(
+    @SerializedName("fcm_configured") val fcmConfigured: Boolean = false
+)
+
+data class ConnectivityStatusResponse(
+    @SerializedName("cloud_url") val cloudUrl: String? = null,
+    @SerializedName("agent_tunnels") val agentTunnels: TunnelSummaryDto? = null,
+    @SerializedName("connected_companions_ws") val connectedCompanionsWs: Int = 0,
+    @SerializedName("turn_configured") val turnConfigured: Boolean = false,
+    @SerializedName("fcm") val fcm: FcmStatusDto? = null
 )

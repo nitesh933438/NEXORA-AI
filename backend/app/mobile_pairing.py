@@ -1350,30 +1350,16 @@ def _extract_raw_device_credential(request: Request) -> str:
     )
 
 
-def verify_paired_device_request(
-    request: Request,
+def authenticate_paired_device_token(
+    raw_cred: str,
     *,
+    endpoint: str = "websocket",
+    method: str = "WS",
     custom_db_path: Path | None = None,
 ) -> PairedDevicePrincipal:
-    """Authenticate a paired mobile companion device credential from headers."""
-    endpoint = request.url.path
-    method = request.method.upper()
-    origin = request.headers.get("origin")
-    if method in {"POST", "PUT", "PATCH", "DELETE"} and origin and not is_origin_allowed(origin):
-        record_security_audit_event(
-            event_type="mobile_origin_rejected",
-            actor_id="untrusted_origin",
-            scope_required="mobile_companion",
-            endpoint=endpoint,
-            method=method,
-            status="denied_403",
-            details=f"Rejected untrusted Origin: {origin[:120]}",
-            custom_db_path=custom_db_path,
-        )
-        raise HTTPException(status_code=403, detail="Cross-origin mobile companion request denied.")
-
-    raw_cred = _extract_raw_device_credential(request)
-    if not raw_cred.startswith("nxr_dev_") or "." not in raw_cred:
+    """Authenticate a paired mobile companion credential string using PBKDF2-HMAC-SHA256."""
+    clean_cred = (raw_cred or "").strip()
+    if not clean_cred.startswith("nxr_dev_") or "." not in clean_cred:
         record_security_audit_event(
             event_type="mobile_auth_failed",
             actor_id="malformed_device_token",
@@ -1386,7 +1372,7 @@ def verify_paired_device_request(
         )
         raise HTTPException(status_code=401, detail="Invalid mobile device credential format.")
 
-    prefix_part = raw_cred.split(".", 1)[0]
+    prefix_part = clean_cred.split(".", 1)[0]
     device_id = prefix_part[len("nxr_dev_"):]
     if not device_id:
         raise HTTPException(status_code=401, detail="Invalid mobile device identifier.")
@@ -1427,7 +1413,7 @@ def verify_paired_device_request(
         if now_epoch > float(row["credential_expires_at"]):
             raise HTTPException(status_code=401, detail="Paired device credential has expired. Re-pair or rotate credential.")
 
-        if not _verify_device_credential_hash(raw_cred, str(row["credential_hash"])):
+        if not _verify_device_credential_hash(clean_cred, str(row["credential_hash"])):
             record_security_audit_event(
                 event_type="mobile_auth_failed",
                 actor_id=device_id,
@@ -1459,6 +1445,37 @@ def verify_paired_device_request(
         scopes=bounded_scopes,
         credential_version=int(row["credential_version"]),
         expires_at=float(row["credential_expires_at"]),
+    )
+
+
+def verify_paired_device_request(
+    request: Request,
+    *,
+    custom_db_path: Path | None = None,
+) -> PairedDevicePrincipal:
+    """Authenticate a paired mobile companion device credential from headers."""
+    endpoint = request.url.path
+    method = request.method.upper()
+    origin = request.headers.get("origin")
+    if method in {"POST", "PUT", "PATCH", "DELETE"} and origin and not is_origin_allowed(origin):
+        record_security_audit_event(
+            event_type="mobile_origin_rejected",
+            actor_id="untrusted_origin",
+            scope_required="mobile_companion",
+            endpoint=endpoint,
+            method=method,
+            status="denied_403",
+            details=f"Rejected untrusted Origin: {origin[:120]}",
+            custom_db_path=custom_db_path,
+        )
+        raise HTTPException(status_code=403, detail="Cross-origin mobile companion request denied.")
+
+    raw_cred = _extract_raw_device_credential(request)
+    return authenticate_paired_device_token(
+        raw_cred,
+        endpoint=endpoint,
+        method=method,
+        custom_db_path=custom_db_path,
     )
 
 
@@ -3137,4 +3154,179 @@ def handle_companion_notification_action(
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def list_companion_memories(
+    *,
+    principal: PairedDevicePrincipal,
+    query: str | None = None,
+    category: str | None = None,
+    limit: int = 50,
+    custom_db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not principal.has_scope(PermissionScope.READ_ONLY):
+        raise HTTPException(status_code=403, detail="Scope 'read_only' required to view companion memories.")
+    try:
+        from .personal_intelligence import (
+            list_personal_memories,
+            retrieve_relevant_memories,
+            serialize_personal_memory_for_api,
+        )
+    except ImportError:
+        from backend.app.personal_intelligence import (
+            list_personal_memories,
+            retrieve_relevant_memories,
+            serialize_personal_memory_for_api,
+        )
+
+    clean_q = (query or "").strip()
+    retrieval_mode = "list"
+    if clean_q:
+        sem = retrieve_relevant_memories(
+            query=clean_q,
+            category=category,
+            limit=limit,
+            min_relevance=0.14,
+            include_standing_preferences=False,
+            custom_path=custom_db_path,
+        )
+        raw_items = sem.get("memories", [])
+        retrieval_mode = str(sem.get("retrieval_mode") or "semantic")
+    else:
+        raw_items = list_personal_memories(
+            category=category,
+            approval_status="approved",
+            archive_status="active",
+            limit=limit,
+            custom_path=custom_db_path,
+        )
+    items = [serialize_personal_memory_for_api(m) for m in raw_items]
+    return {"memories": items, "count": len(items), "retrieval_mode": retrieval_mode}
+
+
+def create_companion_memory(
+    *,
+    principal: PairedDevicePrincipal,
+    content: str,
+    category: str = "user_preferences",
+    scope: str = "global",
+    project_id: str | None = None,
+    custom_db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not principal.has_scope(PermissionScope.APP_OPERATIONS):
+        raise HTTPException(status_code=403, detail="Scope 'app_operations' required to save memories.")
+    _assert_companion_not_emergency_locked()
+    try:
+        from .memory import is_memory_enabled
+        from .personal_intelligence import (
+            create_personal_memory,
+            serialize_personal_memory_for_api,
+        )
+    except ImportError:
+        from backend.app.memory import is_memory_enabled
+        from backend.app.personal_intelligence import (
+            create_personal_memory,
+            serialize_personal_memory_for_api,
+        )
+
+    if not is_memory_enabled(custom_db_path=custom_db_path):
+        raise HTTPException(
+            status_code=409,
+            detail="Persistent memory is currently disabled. Enable memory settings to save new memories.",
+        )
+    try:
+        created = create_personal_memory(
+            content=content,
+            category=category,
+            scope=scope,
+            project_id=project_id,
+            source_type="explicit_user",
+            metadata={"source_device_id": principal.device_id, "source_platform": principal.platform},
+            dedupe=True,
+            custom_path=custom_db_path,
+        )
+        serialized = serialize_personal_memory_for_api(created)
+        try:
+            from .cloud_connectivity import companion_push_hub
+
+            companion_push_hub.broadcast_event(
+                event_type="sync.memory_updated",
+                payload={"action": "created", "memory_id": serialized.get("id"), "category": serialized.get("category")},
+                custom_db_path=custom_db_path,
+            )
+        except Exception:
+            pass
+        return serialized
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def delete_companion_memory(
+    *,
+    principal: PairedDevicePrincipal,
+    memory_id: str,
+    custom_db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not principal.has_scope(PermissionScope.APP_OPERATIONS):
+        raise HTTPException(status_code=403, detail="Scope 'app_operations' required to delete memories.")
+    _assert_companion_not_emergency_locked()
+    try:
+        from .personal_intelligence import delete_personal_memory
+    except ImportError:
+        from backend.app.personal_intelligence import delete_personal_memory
+
+    ok = delete_personal_memory(memory_id, custom_path=custom_db_path)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Personal memory not found.")
+    try:
+        from .cloud_connectivity import companion_push_hub
+
+        companion_push_hub.broadcast_event(
+            event_type="sync.memory_updated",
+            payload={"action": "deleted", "memory_id": memory_id},
+            custom_db_path=custom_db_path,
+        )
+    except Exception:
+        pass
+    parsed_id: int | str = int(memory_id) if str(memory_id).strip().isdigit() else memory_id
+    return {"deleted": True, "id": parsed_id}
+
+
+def get_companion_preferences(
+    *,
+    principal: PairedDevicePrincipal,
+    custom_db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not principal.has_scope(PermissionScope.READ_ONLY):
+        raise HTTPException(status_code=403, detail="Scope 'read_only' required to view companion preferences.")
+    sr = _load_smart_reminders_module()
+    return sr.get_extended_intelligence_preferences(custom_path=custom_db_path)
+
+
+def update_companion_preferences(
+    *,
+    principal: PairedDevicePrincipal,
+    updates: dict[str, Any],
+    custom_db_path: Path | None = None,
+) -> dict[str, Any]:
+    if not principal.has_scope(PermissionScope.APP_OPERATIONS):
+        raise HTTPException(status_code=403, detail="Scope 'app_operations' required to update companion preferences.")
+    _assert_companion_not_emergency_locked()
+    sr = _load_smart_reminders_module()
+    try:
+        prefs = sr.update_extended_intelligence_preferences(updates, custom_path=custom_db_path)
+        try:
+            from .cloud_connectivity import companion_push_hub
+
+            companion_push_hub.broadcast_event(
+                event_type="sync.preferences_updated",
+                payload={"updated_at": prefs.get("updated_at")},
+                custom_db_path=custom_db_path,
+            )
+        except Exception:
+            pass
+        return prefs
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 

@@ -43,10 +43,12 @@ import {
   applyResearchSSEEvent,
   extractTurnMetadata,
   extractTurnAttachments,
+  extractPendingApprovalFromFrame,
   resolveTurnTtsLocale,
   validateClientFileBeforeUpload,
   type ConversationSummary,
   type AgentToolActivity,
+  type PendingChatApprovalItem,
   type ResearchActivityState,
   type UploadedAttachment,
   type FileAnalysisResult,
@@ -63,6 +65,7 @@ type ChatMessage = {
   streaming?: boolean;
   agentStatus?: string;
   toolCalls?: AgentToolActivity[];
+  pendingApprovals?: PendingChatApprovalItem[];
   research?: ResearchActivityState;
   detectedLanguage?: string;
   ttsLocale?: string;
@@ -915,6 +918,100 @@ function App() {
     }
   };
 
+  const handleResolveChatApproval = async (
+    msgIdx: number,
+    approval: PendingChatApprovalItem,
+    decision: "approve" | "reject" | "cancel"
+  ) => {
+    setAgentBusy(true);
+    setError("");
+    const patchApproval = (patch: Partial<PendingChatApprovalItem>) => {
+      setMessages(prev =>
+        prev.map((m, i) => {
+          if (i !== msgIdx || !m.pendingApprovals) return m;
+          return {
+            ...m,
+            pendingApprovals: m.pendingApprovals.map(item =>
+              item.target_id === approval.target_id && item.approval_type === approval.approval_type
+                ? { ...item, ...patch }
+                : item
+            ),
+          };
+        })
+      );
+    };
+
+    try {
+      if (approval.approval_type === "desktop_action") {
+        const actionId = approval.action_id || approval.target_id;
+        const endpoint =
+          decision === "approve"
+            ? `/agent/actions/${encodeURIComponent(actionId)}/approve`
+            : `/agent/actions/${encodeURIComponent(actionId)}/cancel`;
+        const body =
+          decision === "approve"
+            ? { execute: true, expected_params_hash: approval.params_hash || undefined }
+            : { reason: "Cancelled by user in AI Chat." };
+        const resp = await apiFetch(baseApi, endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data?.detail || `Action ${decision} failed (HTTP ${resp.status})`);
+        }
+        patchApproval({
+          resolved_status: String(data?.lifecycle_state || data?.status || decision),
+          error: undefined,
+        });
+      } else {
+        const approvalId = approval.approval_id || approval.target_id;
+        const endpoint =
+          decision === "approve"
+            ? `/automation/approvals/${encodeURIComponent(approvalId)}/approve`
+            : `/automation/approvals/${encodeURIComponent(approvalId)}/${decision === "cancel" ? "cancel" : "reject"}`;
+        const body =
+          decision === "approve"
+            ? { expected_params_hash: approval.params_hash || undefined }
+            : { reason: `User ${decision}ed in AI Chat.` };
+        const resp = await apiFetch(baseApi, endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data?.detail || `Approval ${decision} failed (HTTP ${resp.status})`);
+        }
+        let finalStatus = String(data?.status || decision);
+        if (decision === "approve" && approval.plan_id) {
+          const execResp = await apiFetch(
+            baseApi,
+            `/automation/plans/${encodeURIComponent(approval.plan_id)}/execute`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                approval_id: approvalId,
+                expected_params_hash: approval.params_hash || undefined,
+              }),
+            }
+          );
+          if (execResp.ok) {
+            const execData = await execResp.json().catch(() => ({}));
+            finalStatus = String(execData?.status || "executed");
+          }
+        }
+        patchApproval({ resolved_status: finalStatus, error: undefined });
+      }
+    } catch (e) {
+      patchApproval({ error: e instanceof Error ? e.message : "Approval failed." });
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
   useEffect(() => {
     void checkHealth();
     void loadAgentStatus(false);
@@ -1530,6 +1627,26 @@ function App() {
                 }
                 return copy;
               });
+            } else if (frame.event === "approval_required") {
+              const card = extractPendingApprovalFromFrame(frame);
+              if (card) {
+                setMessages(prev => {
+                  const copy = [...prev];
+                  const lastIdx = copy.length - 1;
+                  if (lastIdx >= 0 && copy[lastIdx].role === "assistant") {
+                    const current = copy[lastIdx];
+                    const existing = current.pendingApprovals ?? [];
+                    const deduped = existing.filter(
+                      a => !(a.approval_type === card.approval_type && a.target_id === card.target_id)
+                    );
+                    copy[lastIdx] = {
+                      ...current,
+                      pendingApprovals: [...deduped, card],
+                    };
+                  }
+                  return copy;
+                });
+              }
             } else if (frame.event === "chunk") {
               const chunkText = String(frame.data?.text ?? "");
               if (chunkText) {
@@ -1972,6 +2089,7 @@ function App() {
                   agentBridge={agentBridge}
                   agentBusy={agentBusy}
                   handleSetAgentApproval={handleSetAgentApproval}
+                  onResolveChatApproval={handleResolveChatApproval}
                   renderFormattedText={renderFormattedText}
                   voice={voiceWithHandoff}
                   error={error}

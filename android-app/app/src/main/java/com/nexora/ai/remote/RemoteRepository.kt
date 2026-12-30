@@ -119,6 +119,44 @@ class RemoteRepository(
         }
     }
 
+    suspend fun requestRemoteControl(
+        sessionId: String,
+        note: String = "Requested mouse and keyboard control from Android companion."
+    ): Result<RemoteSessionSummary> = withContext(ioDispatcher) {
+        requirePairedCredential().onFailure { return@withContext Result.failure(it) }
+        executeCall("request remote control") {
+            api.requestRemoteControl(sessionId, RequestControlBody(note = note.trim().take(180)))
+        }
+    }
+
+    suspend fun submitRemoteInput(
+        sessionId: String,
+        eventId: String,
+        capabilityId: String?,
+        kind: String,
+        inputEvent: Map<String, Any>
+    ): Result<RemoteInputResponse> = withContext(ioDispatcher) {
+        requirePairedCredential().onFailure { return@withContext Result.failure(it) }
+        executeCall("send remote input") {
+            api.submitRemoteInput(
+                sessionId,
+                RemoteInputSubmitRequest(
+                    eventId = eventId,
+                    capabilityId = capabilityId,
+                    kind = kind,
+                    inputEvent = inputEvent
+                )
+            )
+        }
+    }
+
+    suspend fun getConnectivityStatus(): Result<ConnectivityStatusResponse> = withContext(ioDispatcher) {
+        requirePairedCredential().onFailure { return@withContext Result.failure(it) }
+        executeCall("get connectivity status") {
+            api.getConnectivityStatus()
+        }
+    }
+
     suspend fun disconnect(sessionId: String): Result<RemoteSessionSummary> = withContext(ioDispatcher) {
         requirePairedCredential().onFailure { return@withContext Result.failure(it) }
         executeCall("disconnect remote session") {
@@ -178,10 +216,13 @@ class RemoteRepository(
             403 -> RemoteApiException(
                 httpCode = 403,
                 kind = RemoteErrorKind.FORBIDDEN,
-                message = if (operationName == "trigger Emergency Stop") {
-                    "Permission denied (HTTP 403): This paired device lacks the required 'app_operations' scope for Emergency Stop."
-                } else {
-                    "Access denied (HTTP 403): This device is not authorized to $operationName."
+                message = when (operationName) {
+                    "trigger Emergency Stop" ->
+                        "Permission denied (HTTP 403): This paired device lacks the required 'app_operations' scope for Emergency Stop."
+                    "send remote input" ->
+                        "Remote input blocked (HTTP 403): Local PC consent has not been granted or has been revoked."
+                    else ->
+                        "Access denied (HTTP 403): This device is not authorized to $operationName."
                 }
             )
             404 -> RemoteApiException(

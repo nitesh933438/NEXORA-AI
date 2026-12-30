@@ -12,8 +12,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.nexora.ai.NexoraApplication
+import com.nexora.ai.data.OfflineActionQueue
 import com.nexora.ai.data.api.ApiClient
+import com.nexora.ai.data.api.PairingApiService
+import com.nexora.ai.data.models.CompanionMemoryCreateRequest
+import com.nexora.ai.data.models.CompanionMemoryDto
+import com.nexora.ai.data.models.CompanionPreferencesDto
+import com.nexora.ai.data.models.CompanionPreferencesPatchRequest
 import com.nexora.ai.navigation.Screen
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -23,9 +30,14 @@ fun SettingsScreen(
     onThemeModeChange: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val (apiClient, secureStorage) = remember(context) {
         NexoraApplication.resolveDependencies(context)
     }
+    val pairingApi = remember(apiClient) {
+        apiClient.retrofit.create(PairingApiService::class.java)
+    }
+    val offlineQueue = remember(context) { OfflineActionQueue(context) }
 
     var backendUrl by remember { mutableStateOf(apiClient.baseUrl) }
     var certFingerprint by remember { mutableStateOf(apiClient.getPinnedFingerprint() ?: "") }
@@ -33,6 +45,45 @@ fun SettingsScreen(
     var pinFeedback by remember { mutableStateOf<String?>(null) }
     val isPaired = remember(secureStorage) {
         !secureStorage.getToken(NexoraApplication.KEY_AUTH_TOKEN).isNullOrBlank()
+    }
+
+    var memories by remember { mutableStateOf<List<CompanionMemoryDto>>(emptyList()) }
+    var newMemoryText by remember { mutableStateOf("") }
+    var prefsDto by remember { mutableStateOf<CompanionPreferencesDto?>(null) }
+    var queuedLocalCount by remember { mutableStateOf(offlineQueue.pendingCount()) }
+    var syncStatusText by remember { mutableStateOf<String?>(null) }
+    var isSyncing by remember { mutableStateOf(false) }
+
+    suspend fun refreshCrossDeviceIntelligence() {
+        if (!isPaired) return
+        isSyncing = true
+        try {
+            val replaySummary = offlineQueue.syncAndReplay(pairingApi)
+            queuedLocalCount = replaySummary.remainingLocalCount
+            val memResp = pairingApi.listCompanionMemories(limit = 15)
+            if (memResp.isSuccessful) {
+                memories = memResp.body()?.memories ?: emptyList()
+            }
+            val prefResp = pairingApi.getCompanionPreferences()
+            if (prefResp.isSuccessful) {
+                prefsDto = prefResp.body()
+            }
+            syncStatusText = if (replaySummary.replayedCount > 0 || replaySummary.uploadedCount > 0) {
+                "Synced (${replaySummary.uploadedCount} uploaded, ${replaySummary.replayedCount} replayed)."
+            } else {
+                "Synchronized with NEXORA workspace."
+            }
+        } catch (_: Exception) {
+            syncStatusText = "Backend unreachable. Offline mutations stay queued ($queuedLocalCount pending)."
+        } finally {
+            isSyncing = false
+        }
+    }
+
+    LaunchedEffect(isPaired) {
+        if (isPaired) {
+            refreshCrossDeviceIntelligence()
+        }
     }
 
     Scaffold(
@@ -93,6 +144,176 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            if (isPaired) {
+                HorizontalDivider()
+                Text("Personal Intelligence & Cross-Device Sync", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Offline Queue: $queuedLocalCount pending",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        enabled = !isSyncing,
+                        onClick = { scope.launch { refreshCrossDeviceIntelligence() } }
+                    ) {
+                        Text(if (isSyncing) "Syncing..." else "Sync Now")
+                    }
+                }
+                if (!syncStatusText.isNullOrBlank()) {
+                    Text(
+                        text = syncStatusText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                prefsDto?.let { p ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Smart Reminders", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = p.remindersEnabled,
+                            onCheckedChange = { nextVal ->
+                                scope.launch {
+                                    try {
+                                        val resp = pairingApi.updateCompanionPreferences(
+                                            CompanionPreferencesPatchRequest(remindersEnabled = nextVal)
+                                        )
+                                        if (resp.isSuccessful) {
+                                            prefsDto = resp.body()
+                                            syncStatusText = "Preferences updated."
+                                        }
+                                    } catch (_: Exception) {
+                                        offlineQueue.enqueue(
+                                            domain = "notification_preferences",
+                                            actionType = "update_preferences",
+                                            payload = mapOf("reminders_enabled" to nextVal)
+                                        )
+                                        queuedLocalCount = offlineQueue.pendingCount()
+                                        prefsDto = p.copy(remindersEnabled = nextVal)
+                                        syncStatusText = "Offline: preference change queued."
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Android Push Alerts", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = p.androidNotificationsEnabled,
+                            onCheckedChange = { nextVal ->
+                                scope.launch {
+                                    try {
+                                        val resp = pairingApi.updateCompanionPreferences(
+                                            CompanionPreferencesPatchRequest(androidNotificationsEnabled = nextVal)
+                                        )
+                                        if (resp.isSuccessful) {
+                                            prefsDto = resp.body()
+                                            syncStatusText = "Preferences updated."
+                                        }
+                                    } catch (_: Exception) {
+                                        offlineQueue.enqueue(
+                                            domain = "notification_preferences",
+                                            actionType = "update_preferences",
+                                            payload = mapOf("android_notifications_enabled" to nextVal)
+                                        )
+                                        queuedLocalCount = offlineQueue.pendingCount()
+                                        prefsDto = p.copy(androidNotificationsEnabled = nextVal)
+                                        syncStatusText = "Offline: preference change queued."
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = newMemoryText,
+                    onValueChange = { newMemoryText = it },
+                    label = { Text("Save Cross-Device Preference / Fact") },
+                    placeholder = { Text("e.g. Always reply in Hinglish for quick reminders") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = newMemoryText.trim().length >= 3,
+                    onClick = {
+                        val content = newMemoryText.trim()
+                        scope.launch {
+                            try {
+                                val resp = pairingApi.createCompanionMemory(
+                                    CompanionMemoryCreateRequest(content = content, category = "user_preferences")
+                                )
+                                if (resp.isSuccessful) {
+                                    newMemoryText = ""
+                                    val listResp = pairingApi.listCompanionMemories(limit = 15)
+                                    if (listResp.isSuccessful) {
+                                        memories = listResp.body()?.memories ?: emptyList()
+                                    }
+                                    syncStatusText = "Memory saved & synced."
+                                }
+                            } catch (_: Exception) {
+                                offlineQueue.enqueue(
+                                    domain = "memories",
+                                    actionType = "create_memory",
+                                    payload = mapOf("content" to content, "category" to "user_preferences")
+                                )
+                                queuedLocalCount = offlineQueue.pendingCount()
+                                newMemoryText = ""
+                                syncStatusText = "Offline: memory queued for sync ($queuedLocalCount pending)."
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save Synced Memory")
+                }
+
+                if (memories.isNotEmpty()) {
+                    Text(
+                        "Synced Memories (${memories.size})",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    memories.take(5).forEach { mem ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "• ${mem.content}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        val del = pairingApi.deleteCompanionMemory(mem.id)
+                                        if (del.isSuccessful) {
+                                            memories = memories.filterNot { it.id == mem.id }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text("Remove")
+                            }
+                        }
                     }
                 }
             }
@@ -222,7 +443,8 @@ fun SettingsScreen(
                     )
                 }
             }
-            Text("Version: 1.0.0 (Phase 24 Hardened Companion)", style = MaterialTheme.typography.bodyMedium)
+            Text("Version: 1.0.0 (Phase 3-9 Hardened Companion)", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
+

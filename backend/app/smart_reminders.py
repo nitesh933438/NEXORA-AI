@@ -1525,6 +1525,34 @@ def dispatch_proactive_notification(
         res = _hydrate_notification_row(row)
         res["channel_results"] = channel_results
         res["duplicate_suppressed"] = False
+        if (
+            delivery_status.startswith("delivered")
+            and "android_companion" in channels_attempted
+            and "android_companion" not in _NOTIFICATION_CHANNEL_ADAPTERS
+        ):
+            try:
+                try:
+                    from .cloud_connectivity import companion_push_hub
+                except ImportError:
+                    from backend.app.cloud_connectivity import companion_push_hub
+                companion_push_hub.broadcast_event(
+                    event_type="reminder.due" if is_reminder else f"notification.{notification_type}",
+                    payload={
+                        "notification_id": nid,
+                        "notification_type": notification_type,
+                        "title": res["title"],
+                        "body": res["body"],
+                        "priority": prio,
+                        "target_type": target_type,
+                        "target_id": target_id,
+                    },
+                    send_fcm_fallback=bool(is_reminder or prio in ("high", "urgent")),
+                    fcm_title=res["title"],
+                    fcm_body=res["body"],
+                    custom_db_path=custom_path,
+                )
+            except Exception as push_exc:
+                logger.debug("Non-fatal: companion push hub dispatch skipped: %s", push_exc)
         return res
     except sqlite3.IntegrityError:
         with db(custom_path) as conn:

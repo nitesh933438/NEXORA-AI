@@ -1,6 +1,7 @@
 package com.nexora.ai.data.api
 
 import com.nexora.ai.data.models.*
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.*
 
@@ -37,4 +38,66 @@ interface PairingApiService {
     suspend fun cancelVoiceCommand(
         @Path("command_id") commandId: String
     ): Response<MobileVoiceCommandCancelResponse>
+
+    @POST("mobile/companion/converse")
+    suspend fun converseUnified(
+        @Body request: MobileConverseRequest
+    ): Response<MobileConverseResponse>
+
+    @Streaming
+    @Headers("Accept: text/event-stream")
+    @POST("mobile/companion/converse/stream")
+    suspend fun converseUnifiedStream(
+        @Body request: MobileConverseRequest
+    ): Response<ResponseBody>
+
+    @GET("mobile/companion/actions/{action_id}")
+    suspend fun getCompanionActionStatus(
+        @Path("action_id") actionId: String
+    ): Response<CompanionDesktopActionStatusResponse>
+
+    @POST("mobile/companion/actions/decision")
+    suspend fun decideCompanionAction(
+        @Body request: CompanionActionDecisionRequest
+    ): Response<CompanionActionDecisionResponse>
+
+    @GET("mobile/companion/memories")
+    suspend fun listCompanionMemories(
+        @Query("q") query: String? = null,
+        @Query("category") category: String? = null,
+        @Query("limit") limit: Int = 30
+    ): Response<CompanionMemoryListResponse>
+
+    @POST("mobile/companion/memories")
+    suspend fun createCompanionMemory(
+        @Body request: CompanionMemoryCreateRequest
+    ): Response<CompanionMemoryDto>
+
+    @DELETE("mobile/companion/memories/{memory_id}")
+    suspend fun deleteCompanionMemory(
+        @Path("memory_id") memoryId: String
+    ): Response<Map<String, Any?>>
+
+    @GET("mobile/companion/preferences")
+    suspend fun getCompanionPreferences(): Response<CompanionPreferencesDto>
+
+    @PATCH("mobile/companion/preferences")
+    suspend fun updateCompanionPreferences(
+        @Body request: CompanionPreferencesPatchRequest
+    ): Response<CompanionPreferencesDto>
+
+    @POST("cross-device/offline-queue")
+    suspend fun enqueueOfflineAction(
+        @Body request: OfflineQueueEnqueueRequest
+    ): Response<Map<String, Any?>>
+
+    @POST("cross-device/offline-queue/replay")
+    suspend fun replayOfflineQueue(
+        @Query("limit") limit: Int = 50
+    ): Response<OfflineQueueReplayResponse>
+
+    @GET("cross-device/overview")
+    suspend fun getCrossDeviceOverview(): Response<CrossDeviceOverviewResponse>
 }
+
+

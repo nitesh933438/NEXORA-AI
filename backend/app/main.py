@@ -28,6 +28,12 @@ except ImportError:
     pass
 
 try:
+    from fastapi import WebSocket, WebSocketDisconnect
+except ImportError:
+    WebSocket = Any  # type: ignore[misc, assignment]
+    WebSocketDisconnect = Exception  # type: ignore[misc, assignment]
+
+try:
     from google import genai
     from google.genai import types
 except ImportError:
@@ -312,6 +318,15 @@ try:
         start_mdns_advertisement,
         stop_mdns_advertisement,
     )
+    from app.unified_assistant import (
+        decide_companion_unified_action,
+        get_mobile_companion_action_status,
+        get_mobile_companion_conversation_messages,
+        init_unified_assistant_schema,
+        list_mobile_companion_conversations,
+        run_mobile_companion_converse_sync,
+        stream_mobile_companion_converse,
+    )
 except ImportError:
     from backend.app.logging_config import configure_logging
     from backend.app.async_runtime import (
@@ -511,6 +526,15 @@ except ImportError:
         cancel_companion_file_analysis,
         delete_companion_file,
     )
+    from backend.app.unified_assistant import (
+        decide_companion_unified_action,
+        get_mobile_companion_action_status,
+        get_mobile_companion_conversation_messages,
+        init_unified_assistant_schema,
+        list_mobile_companion_conversations,
+        run_mobile_companion_converse_sync,
+        stream_mobile_companion_converse,
+    )
     from backend.app.multimodal import (
         ALL_ALLOWED_UPLOAD_SPEC,
         MultimodalUploadError,
@@ -625,6 +649,14 @@ def startup():
     init_security_schema()
     init_rate_limit_schema()
     init_mobile_companion_schema()
+    try:
+        try:
+            from app.cloud_connectivity import init_cloud_connectivity_schema
+        except ImportError:
+            from backend.app.cloud_connectivity import init_cloud_connectivity_schema
+        init_cloud_connectivity_schema()
+    except Exception as exc:
+        logger.warning("Cloud connectivity startup init warning: %s", exc)
     init_remote_control_schema()
     init_knowledge_schema()
     init_personal_intelligence_schema()
@@ -643,6 +675,7 @@ def startup():
     init_automation_planner_schema()
     init_automation_schema()
     init_multimodal_schema()
+    init_unified_assistant_schema()
     cleanup_expired_uploads()
     seed_default_automations_if_empty()
     automation_engine.recover_stale_runs()
@@ -803,6 +836,40 @@ def health():
         "conversations_count": conv_count,
         "auth_enabled": True,
     }
+
+
+@app.get("/health/live")
+def health_live():
+    """Container liveness probe."""
+    return {
+        "status": "alive",
+        "service": "NEXORA AI Backend",
+        "version": BACKEND_VERSION,
+        "timestamp": now_iso(),
+    }
+
+
+@app.get("/health/ready")
+def health_ready():
+    """Production readiness probe verifying database connectivity, Redis fallback posture, and tunnel state."""
+    from .observability import get_readiness_snapshot
+
+    snap = get_readiness_snapshot()
+    if not snap["ready"]:
+        raise HTTPException(status_code=503, detail=snap)
+    return snap
+
+
+@app.get("/metrics", dependencies=[RequireReadOnly])
+def prometheus_metrics():
+    """Prometheus text exposition metrics for monitoring."""
+    from fastapi.responses import PlainTextResponse
+    from .observability import render_prometheus_metrics
+
+    return PlainTextResponse(
+        content=render_prometheus_metrics(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.get("/ai/provider/status", dependencies=[RequireReadOnly])
@@ -2374,6 +2441,176 @@ def api_mobile_companion_list_voice_commands(
     }
 
 
+class MobileCompanionConverseRequest(BaseModel):
+    message: Optional[str] = Field(default=None, max_length=8000)
+    transcript: Optional[str] = Field(default=None, max_length=8000)
+    conversation_id: Optional[str] = Field(default=None, max_length=100)
+    request_id: Optional[str] = Field(default=None, max_length=96)
+    input_mode: str = Field(default="text", max_length=16)
+    preferred_language: Optional[str] = Field(default=None, max_length=24)
+    timezone: str = Field(default="UTC", max_length=60)
+    device_id: Optional[str] = Field(default=None, max_length=80)
+    model: Optional[str] = Field(default=None, max_length=80)
+    research_mode: bool = False
+
+
+class MobileCompanionUnifiedDecisionRequest(BaseModel):
+    approval_type: str = Field(..., min_length=3, max_length=32)
+    target_id: str = Field(..., min_length=2, max_length=100)
+    decision: str = Field(..., min_length=3, max_length=16)
+    expected_params_hash: Optional[str] = Field(default=None, max_length=128)
+    reason: str = Field(default="", max_length=240)
+    execute_plan: bool = True
+
+
+@app.post("/mobile/companion/converse", dependencies=[RateLimitAiChat])
+def api_mobile_companion_converse(
+    req: MobileCompanionConverseRequest,
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    """Unified conversational AI endpoint for paired Android/companion text & recognized voice."""
+    try:
+        provider = _get_chat_provider()
+    except ModelConfigurationError as cfg_exc:
+        raise HTTPException(status_code=400, detail=str(cfg_exc))
+    text_input = (req.message if req.message is not None else req.transcript) or ""
+    return run_mobile_companion_converse_sync(
+        principal=principal,
+        message=text_input,
+        conversation_id=req.conversation_id,
+        request_id=req.request_id,
+        input_mode=req.input_mode,
+        preferred_language=req.preferred_language,
+        timezone_name=req.timezone,
+        target_device_id=req.device_id,
+        model_name=req.model,
+        research_mode=req.research_mode,
+        provider=provider,
+    )
+
+
+@app.post("/mobile/companion/converse/stream", dependencies=[RateLimitAiChat])
+async def api_mobile_companion_converse_stream(
+    request: Request,
+    req: MobileCompanionConverseRequest,
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    """Streaming SSE unified conversational AI endpoint for paired Android/companion clients."""
+    try:
+        provider = _get_chat_provider()
+    except ModelConfigurationError as cfg_exc:
+        raise HTTPException(status_code=400, detail=str(cfg_exc))
+
+    text_input = (req.message if req.message is not None else req.transcript) or ""
+    stream_slot = await async_runtime.acquire_stream_slot(request=request)
+    session = async_runtime.create_session(kind="mobile_converse_stream", request=request)
+
+    try:
+        gen = stream_mobile_companion_converse(
+            principal=principal,
+            message=text_input,
+            conversation_id=req.conversation_id,
+            request_id=req.request_id,
+            input_mode=req.input_mode,
+            preferred_language=req.preferred_language,
+            timezone_name=req.timezone,
+            target_device_id=req.device_id,
+            model_name=req.model,
+            research_mode=req.research_mode,
+            provider=provider,
+            is_cancelled_fn=lambda: session.client_gone() or async_runtime.is_shutting_down(),
+        )
+        # Prime first frame before returning StreamingResponse so auth/409/423/503 HTTP status codes raise cleanly!
+        first_frame = next(gen, None)
+    except Exception:
+        session.close()
+        stream_slot.release()
+        raise
+
+    async def event_generator():
+        try:
+            if first_frame is not None:
+                yield first_frame
+            while True:
+                if await session.check_disconnected():
+                    break
+                nxt = await async_runtime.run_blocking(
+                    next,
+                    gen,
+                    None,
+                    executor_kind="io",
+                    timeout=35.0,
+                    session=session,
+                )
+                if nxt is None:
+                    break
+                yield nxt
+        except asyncio.CancelledError:
+            session.cancel("client_cancelled")
+            raise
+        finally:
+            if hasattr(gen, "close"):
+                try:
+                    gen.close()
+                except Exception:
+                    pass
+            session.close()
+            stream_slot.release()
+
+    return StreamingResponse(
+        async_runtime.bind_stream_slot(event_generator(), stream_slot, session=session),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.get("/mobile/companion/conversations")
+def api_mobile_companion_conversations(
+    limit: int = Query(default=30, ge=1, le=50),
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    return list_mobile_companion_conversations(principal=principal, limit=limit)
+
+
+@app.get("/mobile/companion/conversations/{conversation_id}/messages")
+def api_mobile_companion_conversation_messages(
+    conversation_id: str,
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    return get_mobile_companion_conversation_messages(
+        principal=principal,
+        conversation_id=conversation_id,
+    )
+
+
+@app.get("/mobile/companion/actions/{action_id}")
+def api_mobile_companion_action_status(
+    action_id: str,
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    return get_mobile_companion_action_status(principal=principal, action_id=action_id)
+
+
+@app.post("/mobile/companion/actions/decision")
+def api_mobile_companion_action_decision(
+    req: MobileCompanionUnifiedDecisionRequest,
+    principal: PairedDevicePrincipal = RequirePairedDevice,
+):
+    return decide_companion_unified_action(
+        principal=principal,
+        decision=req.decision,
+        approval_type=req.approval_type,
+        target_id=req.target_id,
+        expected_params_hash=req.expected_params_hash,
+        reason=req.reason,
+        execute_plan=req.execute_plan,
+    )
+
+
 class MobileDeviceStateRequest(BaseModel):
     notifications_permitted: bool = False
     battery_saver_active: bool = False
@@ -3360,7 +3597,13 @@ async def chat_stream(
         )
         raise HTTPException(status_code=503, detail=detail)
 
-    owner_actor_id, _, _ = build_owner_actor_id(token_id=getattr(principal, "token_id", "default_token"))
+    _principal_token_id = getattr(principal, "token_id", "default_token")
+    _principal_scopes = (
+        set(principal.scopes)
+        if hasattr(principal, "scopes")
+        else {PermissionScope.READ_ONLY, PermissionScope.APP_OPERATIONS}
+    )
+    owner_actor_id, _, _ = build_owner_actor_id(token_id=_principal_token_id)
     if chat_req.attachment_ids:
         # Enforce strict file ownership BEFORE acquiring a stream slot or persisting any user turn.
         load_conversation_attachment_records(
@@ -3700,7 +3943,7 @@ async def chat_stream(
                             )
                             record_security_audit_event(
                                 event_type="agent_tool_circuit_breaker",
-                                actor_id=principal.token_id,
+                                actor_id=_principal_token_id,
                                 scope_required=PermissionScope.APP_OPERATIONS,
                                 endpoint="/chat/stream",
                                 method="POST",
@@ -3728,7 +3971,7 @@ async def chat_stream(
                             limit_msg = f"Maximum tool call limit ({MAX_TOOL_CALLS_PER_REQUEST}) reached."
                             record_security_audit_event(
                                 event_type="agent_tool_limit_reached",
-                                actor_id=principal.token_id,
+                                actor_id=_principal_token_id,
                                 scope_required=PermissionScope.APP_OPERATIONS,
                                 endpoint="/chat/stream",
                                 method="POST",
@@ -3790,7 +4033,7 @@ async def chat_stream(
                             consecutive_tool_errors += 1
                             record_security_audit_event(
                                 event_type="agent_tool_denied",
-                                actor_id=principal.token_id,
+                                actor_id=_principal_token_id,
                                 scope_required=PermissionScope.APP_OPERATIONS,
                                 endpoint="/chat/stream",
                                 method="POST",
@@ -3832,7 +4075,12 @@ async def chat_stream(
                                 _call_registered_tool,
                                 tool_def.name,
                                 validated_args,
-                                {"user_message": chat_req.message},
+                                {
+                                    "user_message": chat_req.message,
+                                    "actor_scopes": set(_principal_scopes),
+                                    "actor_id": _principal_token_id,
+                                    "source_channel": "web",
+                                },
                                 executor_kind="io",
                                 timeout=tool_timeout,
                                 session=session,
@@ -3868,6 +4116,10 @@ async def chat_stream(
                             status_str = (
                                 "approval_required"
                                 if raw_status == "approval_required"
+                                else "needs_clarification"
+                                if raw_status == "needs_clarification"
+                                else "permission_denied"
+                                if raw_status == "permission_denied"
                                 else "unavailable"
                                 if raw_status == "unavailable"
                                 else "disabled"
@@ -3876,6 +4128,7 @@ async def chat_stream(
                                 if raw_status == "error"
                                 else "completed"
                             )
+                            artifacts = tool_output.get("artifacts") if isinstance(tool_output.get("artifacts"), dict) else {}
                             yield format_sse_event(
                                 "tool_completed",
                                 {
@@ -3883,10 +4136,24 @@ async def chat_stream(
                                     "tool": tool_def.name,
                                     "label": tool_def.human_label,
                                     "status": status_str,
+                                    "ok": bool(tool_output.get("ok", False)),
+                                    "verified": bool(tool_output.get("verified", False)),
                                     "approval_required": raw_status == "approval_required",
-                                    "summary": tool_output.get("message") or f"Completed {tool_def.name}",
+                                    "summary": tool_output.get("observation") or tool_output.get("message") or f"Completed {tool_def.name}",
+                                    "artifacts": artifacts,
                                 },
                             )
+                            if raw_status == "approval_required":
+                                yield format_sse_event(
+                                    "approval_required",
+                                    {
+                                        "call_id": call_id,
+                                        "tool": tool_def.name,
+                                        "label": tool_def.human_label,
+                                        "summary": tool_output.get("observation") or tool_output.get("message") or f"Approval required for {tool_def.name}",
+                                        "artifacts": artifacts,
+                                    },
+                                )
                             tool_history.append(
                                 {
                                     "iteration": _iteration,
@@ -4206,7 +4473,12 @@ def chat(
                     tool_output = _call_registered_tool(
                         tool_def.name,
                         validated_args,
-                        {"user_message": request.message},
+                        {
+                            "user_message": request.message,
+                            "actor_scopes": set(principal.scopes),
+                            "actor_id": principal.token_id,
+                            "source_channel": "web",
+                        },
                     )
                     raw_status = str(tool_output.get("status") or "completed")
                     consecutive_tool_errors = consecutive_tool_errors + 1 if raw_status == "error" else 0
@@ -4252,6 +4524,13 @@ def chat(
         assistant_reply=reply.strip(),
         user_message_if_not_persisted=turn["user_message"],
     )
+    pending_approvals = [
+        item["result"]["artifacts"]
+        for item in tool_history
+        if isinstance(item.get("result"), dict)
+        and item["result"].get("status") == "approval_required"
+        and isinstance(item["result"].get("artifacts"), dict)
+    ]
     return {
         "reply": reply.strip(),
         "model": effective_model,
@@ -4268,6 +4547,7 @@ def chat(
         "intent": turn.get("intent", "conversation"),
         "memory_enabled": bool(turn.get("memory_enabled", True)),
         "tool_calls_count": total_tool_calls,
+        "pending_approvals": pending_approvals,
     }
 
 
@@ -6187,6 +6467,87 @@ def api_companion_notification_action(
     )
 
 
+class CompanionMemoryCreateRequest(BaseModel):
+    content: str = Field(..., min_length=3, max_length=2000)
+    category: str = Field(default="user_preferences", max_length=64)
+    scope: str = Field(default="global", max_length=64)
+    project_id: Optional[str] = Field(default=None, max_length=100)
+
+
+class CompanionPreferencesPatchRequest(BaseModel):
+    proactive_enabled: Optional[bool] = None
+    reminders_enabled: Optional[bool] = None
+    suggest_pending_tasks: Optional[bool] = None
+    suggest_upcoming_reminders: Optional[bool] = None
+    suggest_repeated_workflows: Optional[bool] = None
+    suggest_incomplete_operations: Optional[bool] = None
+    desktop_notifications_enabled: Optional[bool] = None
+    android_notifications_enabled: Optional[bool] = None
+    quiet_hours_start: Optional[int] = Field(default=None, ge=0, le=23)
+    quiet_hours_end: Optional[int] = Field(default=None, ge=0, le=23)
+    quiet_hours_allow_urgent: Optional[bool] = None
+    max_notifications_per_hour: Optional[int] = Field(default=None, ge=1, le=120)
+    timezone: Optional[str] = Field(default=None, max_length=64)
+
+
+@app.get("/mobile/companion/memories")
+def api_companion_list_memories(
+    q: Optional[str] = Query(default=None, max_length=300),
+    category: Optional[str] = Query(default=None, max_length=64),
+    limit: int = Query(default=50, ge=1, le=100),
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    from .mobile_pairing import list_companion_memories
+
+    return list_companion_memories(principal=principal, query=q, category=category, limit=limit)
+
+
+@app.post("/mobile/companion/memories", status_code=201)
+def api_companion_create_memory(
+    req: CompanionMemoryCreateRequest,
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    from .mobile_pairing import create_companion_memory
+
+    return create_companion_memory(
+        principal=principal,
+        content=req.content,
+        category=req.category,
+        scope=req.scope,
+        project_id=req.project_id,
+    )
+
+
+@app.delete("/mobile/companion/memories/{memory_id}")
+def api_companion_delete_memory(
+    memory_id: str,
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    from .mobile_pairing import delete_companion_memory
+
+    return delete_companion_memory(principal=principal, memory_id=memory_id)
+
+
+@app.get("/mobile/companion/preferences")
+def api_companion_get_preferences(
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    from .mobile_pairing import get_companion_preferences
+
+    return get_companion_preferences(principal=principal)
+
+
+@app.patch("/mobile/companion/preferences")
+def api_companion_update_preferences(
+    req: CompanionPreferencesPatchRequest,
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    from .mobile_pairing import update_companion_preferences
+
+    updates = {k: v for k, v in req.model_dump().items() if v is not None}
+    return update_companion_preferences(principal=principal, updates=updates)
+
+
 def resolve_frontend_dist_dir() -> Path:
     """Resolve the production frontend build directory accurately."""
     env_dist = (os.getenv("NEXORA_FRONTEND_DIST") or "").strip()
@@ -6238,6 +6599,9 @@ API_ROUTE_PREFIXES = (
     "remote",
     "automation",
     "cross-device",
+    "connectivity",
+    "ws",
+    "metrics",
     "health",
     "docs",
     "openapi.json",
@@ -6406,6 +6770,21 @@ def api_list_offline_queue(
     return {"queue": _cross_sync_mod().list_offline_sync_queue(principal=principal, status=status)}
 
 
+@app.post("/cross-device/offline-queue/replay")
+def api_replay_offline_queue(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    """Idempotently replay queued offline sync actions for the authenticated paired device."""
+    from .mobile_pairing import require_paired_device
+
+    principal = require_paired_device(request)
+    try:
+        return _cross_sync_mod().replay_offline_sync_queue(principal=principal, limit=limit)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/cross-device/webrtc/sessions", status_code=201)
 def api_create_webrtc_session(
     req: WebRTCConnectRequest,
@@ -6449,6 +6828,219 @@ def api_update_webrtc_session(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# Phase 3 Universal Connectivity (WSS Outbound Agent Tunnel, Companion WS Push Hub & FCM)
+class PushTokenRegisterRequest(BaseModel):
+    fcm_token: str = Field(..., min_length=16, max_length=4096)
+    platform: str = Field(default="android", max_length=32)
+    app_version: str = Field(default="1.0.0", max_length=32)
+
+
+def _cloud_conn_mod():
+    try:
+        from app import cloud_connectivity
+        return cloud_connectivity
+    except ImportError:
+        from backend.app import cloud_connectivity
+        return cloud_connectivity
+
+
+@app.get("/connectivity/status")
+def api_connectivity_status(request: Request):
+    """Return universal connectivity posture (loopback, outbound WSS tunnel, companion WS, TURN, FCM)."""
+    from .mobile_pairing import verify_paired_device_request
+    try:
+        verify_paired_device_request(request)
+    except HTTPException:
+        primary = extract_request_principal(request)
+        if not primary.has_scope(PermissionScope.READ_ONLY):
+            raise HTTPException(status_code=403, detail="Insufficient permissions for connectivity status.")
+    return _cloud_conn_mod().get_universal_connectivity_status()
+
+
+@app.post("/mobile/companion/push-token")
+def api_register_companion_push_token(
+    req: PushTokenRegisterRequest,
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    """Register or refresh an authenticated paired Android device's FCM registration token."""
+    try:
+        return _cloud_conn_mod().fcm_push_notifier.register_token(
+            device_id=principal.device_id,
+            fcm_token=req.fcm_token,
+            platform=req.platform or principal.platform,
+            app_version=req.app_version,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/mobile/companion/push-token")
+def api_delete_companion_push_token(
+    principal: PairedDevicePrincipal = Depends(authenticate_paired_device),
+):
+    """Delete stored FCM push notification token for the paired mobile device."""
+    removed = _cloud_conn_mod().fcm_push_notifier.delete_token(principal.device_id)
+    return {"deleted": removed, "device_id": principal.device_id}
+
+
+def _register_websocket_route(path: str):
+    ws_dec = getattr(app, "websocket", None)
+    if callable(ws_dec):
+        return ws_dec(path)
+    return lambda fn: fn
+
+
+@_register_websocket_route("/ws/agent/tunnel")
+async def websocket_agent_tunnel(websocket: WebSocket):
+    """Authenticated outbound WSS tunnel endpoint for remote Windows Desktop Agent connections."""
+    from .services.agent_client import token_is_valid
+
+    await websocket.accept()
+    cc = _cloud_conn_mod()
+    agent_id = ""
+    try:
+        auth_header = (websocket.headers.get("authorization") or "").strip()
+        header_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        raw_first = await asyncio.wait_for(websocket.receive_text(), timeout=10.0)
+        first_frame = json.loads(raw_first) if raw_first else {}
+        if not isinstance(first_frame, dict) or str(first_frame.get("type") or "").lower() != "auth":
+            await websocket.close(code=4400, reason="Expected auth frame.")
+            return
+
+        frame_token = str(first_frame.get("token") or "").strip() or header_token
+        if not token_is_valid(frame_token):
+            record_security_audit_event(
+                event_type="cloud_agent_tunnel_auth_failed",
+                actor_id="unauthenticated_agent",
+                scope_required="agent_tunnel",
+                endpoint="/ws/agent/tunnel",
+                method="WS",
+                status="denied_4401",
+                details="Invalid or missing NEXORA_AGENT_TOKEN.",
+            )
+            await websocket.close(code=4401, reason="Invalid agent token.")
+            return
+
+        agent_id = str(first_frame.get("agent_id") or "").strip()[:80] or "windows_agent"
+        device_name = str(first_frame.get("device_name") or "Windows PC").strip()[:80]
+        platform_name = str(first_frame.get("platform") or "Windows").strip()[:32]
+        app_version = str(first_frame.get("app_version") or "1.0.0").strip()[:32]
+        caps = first_frame.get("capabilities") if isinstance(first_frame.get("capabilities"), list) else []
+        loop = asyncio.get_running_loop()
+
+        async def _send_json(msg: dict[str, Any]) -> None:
+            await websocket.send_text(json.dumps(msg, ensure_ascii=False))
+
+        reg_info = cc.cloud_agent_tunnel_registry.register_agent(
+            agent_id=agent_id,
+            device_name=device_name,
+            platform=platform_name,
+            app_version=app_version,
+            capabilities=caps,
+            send_json_fn=_send_json,
+            event_loop=loop,
+        )
+        await _send_json({"type": "auth_ok", "agent": reg_info})
+
+        while True:
+            raw_msg = await websocket.receive_text()
+            try:
+                frame = json.loads(raw_msg)
+            except Exception:
+                continue
+            reply = cc.cloud_agent_tunnel_registry.handle_agent_frame(agent_id, frame)
+            if reply is not None:
+                await _send_json(reply)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.debug("Agent tunnel websocket closed: %s", exc)
+        try:
+            await websocket.close(code=1011)
+        except Exception:
+            pass
+    finally:
+        if agent_id:
+            cc.cloud_agent_tunnel_registry.unregister_agent(agent_id, reason="websocket_closed")
+
+
+@_register_websocket_route("/ws/companion/events")
+async def websocket_companion_events(websocket: WebSocket):
+    """Authenticated real-time WebSocket event stream & ACK channel for paired mobile companions."""
+    from .mobile_pairing import authenticate_paired_device_token
+    import secrets as _secrets
+
+    await websocket.accept()
+    cc = _cloud_conn_mod()
+    device_id = ""
+    conn_id = f"cws_{_secrets.token_urlsafe(8)}"
+    try:
+        auth_header = (websocket.headers.get("authorization") or "").strip()
+        dev_header = (websocket.headers.get("x-nexora-device-token") or "").strip()
+        token_cand = dev_header or (auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else "")
+        if not token_cand:
+            raw_first = await asyncio.wait_for(websocket.receive_text(), timeout=10.0)
+            first_frame = json.loads(raw_first) if raw_first else {}
+            if not isinstance(first_frame, dict) or str(first_frame.get("type") or "").lower() != "auth":
+                await websocket.close(code=4401, reason="Expected auth frame.")
+                return
+            token_cand = str(first_frame.get("token") or "").strip()
+
+        principal = authenticate_paired_device_token(token_cand, endpoint="/ws/companion/events", method="WS")
+        device_id = principal.device_id
+        loop = asyncio.get_running_loop()
+
+        async def _send_json(msg: dict[str, Any]) -> None:
+            await websocket.send_text(json.dumps(msg, ensure_ascii=False))
+
+        cc.companion_push_hub.register_connection(
+            device_id=device_id,
+            connection_id=conn_id,
+            send_json_fn=_send_json,
+            event_loop=loop,
+        )
+        await _send_json(
+            {
+                "type": "auth_ok",
+                "device_id": device_id,
+                "device_name": principal.device_name,
+                "server_ts_utc": now_iso(),
+            }
+        )
+
+        # Replay pending outbox events awaiting ACK
+        for pending_ev in cc.companion_push_hub.list_pending_events(device_id, limit=50):
+            await _send_json(pending_ev)
+
+        while True:
+            raw_msg = await websocket.receive_text()
+            try:
+                frame = json.loads(raw_msg)
+            except Exception:
+                continue
+            if not isinstance(frame, dict):
+                continue
+            ftype = str(frame.get("type") or "").strip().lower()
+            if ftype == "ack":
+                eid = str(frame.get("event_id") or "").strip()
+                acked = cc.companion_push_hub.acknowledge_event(device_id=device_id, event_id=eid)
+                await _send_json({"type": "ack_recorded", "event_id": eid, "acked": acked})
+            elif ftype == "ping":
+                await _send_json({"type": "pong", "server_ts_utc": now_iso()})
+    except HTTPException:
+        try:
+            await websocket.close(code=4401, reason="Unauthorized companion credential.")
+        except Exception:
+            pass
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.debug("Companion websocket closed: %s", exc)
+    finally:
+        if device_id:
+            cc.companion_push_hub.unregister_connection(device_id, conn_id)
 
 
 # Register SPA static serving catch-all AFTER all API routes so GET endpoints are never shadowed.

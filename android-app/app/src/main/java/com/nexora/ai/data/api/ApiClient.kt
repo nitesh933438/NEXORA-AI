@@ -229,6 +229,19 @@ class ApiClient(
     val retrofit: Retrofit
         get() = cachedRetrofit
 
+    fun getOkHttpClient(): OkHttpClient = okHttpClient
+
+    fun buildWebSocketUrl(path: String): String {
+        val cleanBase = baseUrl.trimEnd('/')
+        val wsBase = when {
+            cleanBase.startsWith("https://") -> "wss://" + cleanBase.removePrefix("https://")
+            cleanBase.startsWith("http://") -> "ws://" + cleanBase.removePrefix("http://")
+            else -> cleanBase
+        }
+        val cleanPath = if (path.startsWith("/")) path else "/$path"
+        return "$wsBase$cleanPath"
+    }
+
     private fun buildRetrofit(url: String): Retrofit {
         return Retrofit.Builder()
             .baseUrl(url)

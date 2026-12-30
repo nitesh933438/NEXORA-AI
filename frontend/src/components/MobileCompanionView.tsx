@@ -31,6 +31,11 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
+  extractPendingApprovalFromFrame,
+  parseSSEBuffer,
+  type PendingChatApprovalItem,
+} from '../utils/chatStream';
+import {
   buildRtcConfiguration,
   closePeerConnection,
   formatDurationClock,
@@ -190,10 +195,32 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
 
-  // Remote voice command state
+  // Remote voice & unified JARVIS AI conversation state
   const [commandInput, setCommandInput] = useState('');
   const [commands, setCommands] = useState<CompanionCommandRecord[]>([]);
   const [micListening, setMicListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN' | 'en-US'>('en-IN');
+  const [converseId, setConverseId] = useState<string | null>(null);
+  const [converseStreaming, setConverseStreaming] = useState(false);
+  const [converseMessages, setConverseMessages] = useState<
+    Array<{
+      id: string;
+      role: 'user' | 'assistant';
+      text: string;
+      streaming?: boolean;
+      statusNote?: string;
+      toolExecutions?: Array<{
+        tool: string;
+        label?: string;
+        status: string;
+        ok?: boolean;
+        verified?: boolean;
+        summary?: string;
+      }>;
+    }>
+  >([]);
+  const [pendingChatApprovals, setPendingChatApprovals] = useState<PendingChatApprovalItem[]>([]);
+  const converseAbortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<any>(null);
 
   // Phase 7 Live PC Screen Sharing & Consent-Based Remote Control state
@@ -950,41 +977,274 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
     }
   };
 
-  const submitVoiceCommand = async (rawText: string) => {
+  const stopUnifiedConverse = () => {
+    converseAbortRef.current?.abort();
+    converseAbortRef.current = null;
+    setConverseStreaming(false);
+  };
+
+  const submitUnifiedConverse = async (
+    rawText: string,
+    inputMode: 'text' | 'voice' = 'text'
+  ) => {
     const clean = rawText.trim();
     if (!clean || !session) return;
+    stopUnifiedConverse();
     setBusy(true);
+    setConverseStreaming(true);
     setFeedback(null);
+
+    const userMsgId = `u_${Date.now()}`;
+    const assistantMsgId = `a_${Date.now() + 1}`;
+    setCommandInput('');
+    setConverseMessages((prev) => [
+      ...prev,
+      { id: userMsgId, role: 'user', text: clean },
+      {
+        id: assistantMsgId,
+        role: 'assistant',
+        text: '',
+        streaming: true,
+        statusNote: 'Connecting to NEXORA AI brain…',
+        toolExecutions: [],
+      },
+    ]);
+
+    const controller = new AbortController();
+    converseAbortRef.current = controller;
+
     try {
-      const resp = await companionFetch('/mobile/companion/voice-command', {
+      const resp = await companionFetch('/mobile/companion/converse/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message: clean,
+          conversation_id: converseId || undefined,
+          request_id: generateRequestId(),
+          input_mode: inputMode,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          device_id: session.device_id,
+        }),
+      });
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData?.detail || `Assistant rejected request (HTTP ${resp.status})`);
+      }
+
+      const ctype = resp.headers.get('content-type') || '';
+      if (ctype.includes('text/event-stream') && resp.body) {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulated = '';
+        let doneData: any = null;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSSEBuffer(buffer);
+          buffer = parsed.remainder;
+
+          for (const frame of parsed.events) {
+            if (frame.event === 'start' && frame.data?.conversation_id) {
+              setConverseId(String(frame.data.conversation_id));
+            } else if (frame.event === 'agent_status') {
+              const note = String(frame.data?.message || 'Thinking…');
+              setConverseMessages((prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? { ...m, statusNote: note } : m))
+              );
+            } else if (frame.event === 'tool_started') {
+              const note = `Running ${frame.data?.label || frame.data?.tool || 'tool'}…`;
+              setConverseMessages((prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? { ...m, statusNote: note } : m))
+              );
+            } else if (frame.event === 'tool_completed') {
+              setConverseMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        toolExecutions: [
+                          ...(m.toolExecutions || []),
+                          {
+                            tool: String(frame.data?.tool || ''),
+                            label: frame.data?.label,
+                            status: String(frame.data?.status || 'completed'),
+                            ok: Boolean(frame.data?.ok),
+                            verified: Boolean(frame.data?.verified),
+                            summary: frame.data?.summary,
+                          },
+                        ],
+                      }
+                    : m
+                )
+              );
+            } else if (frame.event === 'approval_required') {
+              const card = extractPendingApprovalFromFrame(frame);
+              if (card) {
+                setPendingChatApprovals((prev) => [
+                  ...prev.filter(
+                    (c) => !(c.approval_type === card.approval_type && c.target_id === card.target_id)
+                  ),
+                  card,
+                ]);
+              }
+            } else if (frame.event === 'chunk') {
+              const chunkTxt = String(frame.data?.delta ?? frame.data?.text ?? '');
+              if (chunkTxt) {
+                accumulated += chunkTxt;
+                const snap = accumulated;
+                setConverseMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId ? { ...m, text: snap, statusNote: undefined } : m
+                  )
+                );
+              }
+            } else if (frame.event === 'done') {
+              doneData = frame.data;
+            } else if (frame.event === 'error') {
+              throw new Error(frame.data?.detail || 'AI stream failed.');
+            }
+          }
+        }
+
+        const finalText = String(doneData?.reply || accumulated || '').trim();
+        if (doneData?.conversation_id) setConverseId(String(doneData.conversation_id));
+        if (Array.isArray(doneData?.pending_approvals) && doneData.pending_approvals.length > 0) {
+          setPendingChatApprovals((prev) => {
+            let next = [...prev];
+            for (const card of doneData.pending_approvals) {
+              next = [
+                ...next.filter(
+                  (c) => !(c.approval_type === card.approval_type && c.target_id === card.target_id)
+                ),
+                card,
+              ];
+            }
+            return next;
+          });
+        }
+        setConverseMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: finalText || 'Done.',
+                  streaming: false,
+                  statusNote: undefined,
+                  toolExecutions:
+                    Array.isArray(doneData?.tool_executions) && doneData.tool_executions.length > 0
+                      ? doneData.tool_executions
+                      : m.toolExecutions,
+                }
+              : m
+          )
+        );
+      } else {
+        const data = await resp.json();
+        if (data?.conversation_id) setConverseId(String(data.conversation_id));
+        if (Array.isArray(data?.pending_approvals) && data.pending_approvals.length > 0) {
+          setPendingChatApprovals((prev) => [...prev, ...data.pending_approvals]);
+        }
+        setConverseMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: String(data?.reply || ''),
+                  streaming: false,
+                  statusNote: undefined,
+                  toolExecutions: data?.tool_executions || [],
+                }
+              : m
+          )
+        );
+      }
+      await refreshCompanionStatus();
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setConverseMessages((prev) =>
+          prev
+            .map((m) => (m.id === assistantMsgId ? { ...m, streaming: false, statusNote: undefined } : m))
+            .filter((m) => !(m.id === assistantMsgId && !m.text))
+        );
+      } else {
+        setConverseMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+        setFeedback({
+          type: 'error',
+          message: err?.message || 'AI conversation failed.',
+        });
+      }
+    } finally {
+      converseAbortRef.current = null;
+      setConverseStreaming(false);
+      setBusy(false);
+    }
+  };
+
+  const handleUnifiedApprovalDecision = async (
+    card: PendingChatApprovalItem,
+    decision: 'approve' | 'reject' | 'cancel'
+  ) => {
+    if (!session) return;
+    setBusy(true);
+    try {
+      const resp = await companionFetch('/mobile/companion/actions/decision', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          command_text: clean,
-          request_id: generateRequestId(),
-          device_id: session.device_id,
-          confirm: false,
+          approval_type: card.approval_type,
+          target_id: card.target_id,
+          decision,
+          expected_params_hash: card.params_hash || undefined,
+          execute_plan: true,
         }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        throw new Error(data?.detail || `Command rejected (HTTP ${resp.status})`);
+        throw new Error(data?.detail || `Approval decision failed (HTTP ${resp.status})`);
       }
-      setCommandInput('');
-      setFeedback({
-        type: 'ok',
-        message: data.confirmation_required
-          ? `Confirmation required: ${data.summary}`
-          : `Executed ${data.intent_type} (request ${data.request_id}).`,
-      });
+      setPendingChatApprovals((prev) =>
+        prev.map((c) =>
+          c.approval_type === card.approval_type && c.target_id === card.target_id
+            ? { ...c, resolved_status: String(data?.status || decision), error: undefined }
+            : c
+        )
+      );
       await refreshCompanionStatus();
     } catch (err: any) {
-      setFeedback({
-        type: 'error',
-        message: err?.message || 'Voice command failed.',
-      });
+      setPendingChatApprovals((prev) =>
+        prev.map((c) =>
+          c.approval_type === card.approval_type && c.target_id === card.target_id
+            ? { ...c, error: err?.message || 'Action failed.' }
+            : c
+        )
+      );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRefreshDesktopAction = async (card: PendingChatApprovalItem) => {
+    const actionId = card.action_id || card.target_id;
+    if (!actionId || !session) return;
+    try {
+      const resp = await companionFetch(`/mobile/companion/actions/${encodeURIComponent(actionId)}`);
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.lifecycle_state) {
+        setPendingChatApprovals((prev) =>
+          prev.map((c) =>
+            c.approval_type === card.approval_type && c.target_id === card.target_id
+              ? { ...c, resolved_status: String(data.lifecycle_state), error: undefined }
+              : c
+          )
+        );
+      }
+    } catch {
+      // ignore transient status poll failures
     }
   };
 
@@ -1123,13 +1383,13 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
 
     try {
       const rec = new SpeechRec();
-      rec.lang = 'en-US';
+      rec.lang = voiceLang;
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       rec.onresult = (event: any) => {
         const transcript = event?.results?.[0]?.[0]?.transcript || '';
         if (transcript.trim()) {
-          setCommandInput(transcript.trim());
+          void submitUnifiedConverse(transcript.trim(), 'voice');
         }
         setMicListening(false);
       };
@@ -1823,21 +2083,29 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
             <div className="device-row">
               <Mic size={24} />
               <div>
-                <strong>Remote Voice Command Console</strong>
+                <strong>Unified JARVIS Companion Console</strong>
                 <small>
-                  Every command uses this device&apos;s per-device credential, a unique{' '}
-                  <code>request_id</code>, and server-side scope checks. Desktop actions still
-                  require explicit primary device approval.
+                  Communicate naturally in Hindi, Hinglish, or English via NEXORA&apos;s unified Gemini AI brain
+                  with least-privilege device scopes and server-enforced approvals.
                 </small>
               </div>
+              <select
+                aria-label="Voice recognition language"
+                value={voiceLang}
+                onChange={(e) => setVoiceLang(e.target.value as 'en-IN' | 'hi-IN' | 'en-US')}
+              >
+                <option value="en-IN">Hinglish / en-IN</option>
+                <option value="hi-IN">Hindi (hi-IN)</option>
+                <option value="en-US">English (en-US)</option>
+              </select>
             </div>
 
             <div className="p6-quick-chips">
               {[
-                'check system status',
-                'check agent status',
-                'get daily briefing',
-                'list tasks',
+                'Jarvis, mera PC status batao',
+                'Mere pending tasks check karo',
+                'Chrome kholo aur YouTube open karo',
+                'Kal subah 9 baje mujhe reminder dena',
                 'create task Review security alerts',
                 'launch calculator',
               ].map((preset) => (
@@ -1845,18 +2113,123 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
                   key={preset}
                   type="button"
                   className="p5-host-chip"
-                  onClick={() => setCommandInput(preset)}
+                  disabled={busy || connectionState !== 'connected' || Boolean(serverStatus?.emergency_stopped)}
+                  onClick={() => void submitUnifiedConverse(preset, 'text')}
                 >
                   {preset}
                 </button>
               ))}
             </div>
 
+            {converseMessages.length > 0 && (
+              <div className="p5-history-list" aria-live="polite">
+                {converseMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p5-approval-card ${msg.role === 'user' ? 'is-user' : ''}`}
+                  >
+                    <div className="p5-approval-card-header">
+                      <strong>{msg.role === 'user' ? 'You' : 'NEXORA JARVIS'}</strong>
+                      {msg.streaming && (
+                        <span className="status-pill connecting">{msg.statusNote || 'Thinking…'}</span>
+                      )}
+                    </div>
+                    <p style={{ margin: '6px 0' }}>{msg.text || msg.statusNote || 'Working…'}</p>
+                    {msg.toolExecutions && msg.toolExecutions.length > 0 && (
+                      <div className="p5-params-box">
+                        {msg.toolExecutions.map((te, idx) => (
+                          <div key={`${msg.id}_t_${idx}`}>
+                            <strong>{te.label || te.tool}</strong> ·{' '}
+                            <code>{te.verified ? 'verified' : te.status}</code>
+                            {te.summary ? ` — ${te.summary}` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {pendingChatApprovals.length > 0 && (
+              <div className="p5-history-list">
+                {pendingChatApprovals.map((card) => (
+                  <div key={`${card.approval_type}_${card.target_id}`} className="p5-approval-card">
+                    <div className="p5-approval-card-header">
+                      <div>
+                        <strong>{card.summary}</strong>
+                        <div>
+                          <small>
+                            {card.action_type || card.approval_type} · <code>{card.target_id}</code>
+                          </small>
+                        </div>
+                      </div>
+                      <span
+                        className={`status-pill ${
+                          card.resolved_status === 'approved' || card.resolved_status === 'executed'
+                            ? 'good'
+                            : card.resolved_status === 'cancelled' || card.resolved_status === 'rejected'
+                              ? 'bad'
+                              : 'connecting'
+                        }`}
+                      >
+                        {card.resolved_status || 'Awaiting Approval'}
+                      </span>
+                    </div>
+                    {card.error && <small className="tool-call-error">{card.error}</small>}
+                    {!card.resolved_status && (
+                      <div className="p5-approval-actions">
+                        {card.requires_primary_pc_approval ? (
+                          <>
+                            <button
+                              type="button"
+                              className="secondary-button tiny-btn"
+                              disabled={busy}
+                              onClick={() => void handleRefreshDesktopAction(card)}
+                            >
+                              <RefreshCw size={13} /> Refresh Status (Approve on PC)
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-button tiny-btn"
+                              disabled={busy}
+                              onClick={() => void handleUnifiedApprovalDecision(card, 'cancel')}
+                            >
+                              <Lock size={13} /> Cancel Request
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="primary-button tiny-btn"
+                              disabled={busy}
+                              onClick={() => void handleUnifiedApprovalDecision(card, 'approve')}
+                            >
+                              <Check size={13} /> Approve &amp; Run
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-button tiny-btn"
+                              disabled={busy}
+                              onClick={() => void handleUnifiedApprovalDecision(card, 'reject')}
+                            >
+                              <X size={13} /> Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             <form
               className="p6-command-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                void submitVoiceCommand(commandInput);
+                void submitUnifiedConverse(commandInput, 'text');
               }}
             >
               <button
@@ -1872,21 +2245,31 @@ export const MobileCompanionView: React.FC<MobileCompanionViewProps> = ({ baseAp
                 type="text"
                 value={commandInput}
                 onChange={(e) => setCommandInput(e.target.value)}
-                placeholder="Type or speak a command (e.g., check system status, create task ...)"
+                placeholder="Ask NEXORA in Hindi, Hinglish, or English…"
                 disabled={connectionState !== 'connected' || Boolean(serverStatus?.emergency_stopped)}
               />
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={
-                  busy ||
-                  !commandInput.trim() ||
-                  connectionState !== 'connected' ||
-                  Boolean(serverStatus?.emergency_stopped)
-                }
-              >
-                <Send size={14} /> Send Command
-              </button>
+              {converseStreaming ? (
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={stopUnifiedConverse}
+                >
+                  <StopCircle size={14} /> Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={
+                    busy ||
+                    !commandInput.trim() ||
+                    connectionState !== 'connected' ||
+                    Boolean(serverStatus?.emergency_stopped)
+                  }
+                >
+                  <Send size={14} /> Send
+                </button>
+              )}
             </form>
 
             {commands.length > 0 && (

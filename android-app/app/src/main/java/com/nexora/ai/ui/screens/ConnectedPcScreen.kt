@@ -3,15 +3,23 @@ package com.nexora.ai.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -224,20 +232,145 @@ fun ConnectedPcScreen(
                 }
 
                 is RemoteState.Connected -> {
-                    Text(
-                        text = "Live Screen Stream Active (View-Only)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    currentState.privacyNotice?.let { notice ->
-                        Text(notice, style = MaterialTheme.typography.bodySmall)
+                    val sess = currentState.session
+                    val isControlActive = sess.remoteControlEnabled && !viewModel.emergencyStopped
+                    var keyboardInput by remember { mutableStateOf("") }
+                    var videoSurfaceSize by remember { mutableStateOf(IntSize(1920, 1080)) }
+
+                    Surface(
+                        color = if (isControlActive) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    isControlActive ->
+                                        "REMOTE CONTROL ACTIVE (${if (sess.allowMouse) "Mouse " else ""}${if (sess.allowKeyboard) "Keyboard" else ""})".trim()
+                                    sess.remoteControlRequested ->
+                                        "CONTROL REQUESTED · Waiting for PC Owner Consent"
+                                    else ->
+                                        "Live Screen Stream Active (View-Only Mode)"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isControlActive) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                            currentState.privacyNotice?.let { notice ->
+                                Text(notice, style = MaterialTheme.typography.bodySmall)
+                            }
+                            viewModel.controlFeedback?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                     }
+
+                    if (!isControlActive) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.requestRemoteControl() },
+                                enabled = !sess.remoteControlRequested && !viewModel.isRequestingControl && !viewModel.emergencyStopped,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    when {
+                                        viewModel.isRequestingControl -> "Requesting..."
+                                        sess.remoteControlRequested -> "Awaiting PC Consent"
+                                        else -> "Request Remote Control"
+                                    }
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { navController.navigate(Screen.Assistant.route) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("JARVIS PC Commands")
+                            }
+                        }
+                    }
+
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { videoSurfaceSize = it }
+                                .then(
+                                    if (isControlActive && sess.allowMouse) {
+                                        Modifier
+                                            .pointerInput(sess.sessionId, isControlActive, videoSurfaceSize) {
+                                                detectTapGestures(
+                                                    onTap = { offset ->
+                                                        val w = videoSurfaceSize.width.coerceAtLeast(1)
+                                                        val h = videoSurfaceSize.height.coerceAtLeast(1)
+                                                        viewModel.sendNormalizedMouseEvent(
+                                                            action = "click",
+                                                            xNorm = offset.x / w,
+                                                            yNorm = offset.y / h,
+                                                            button = "left"
+                                                        )
+                                                    },
+                                                    onDoubleTap = { offset ->
+                                                        val w = videoSurfaceSize.width.coerceAtLeast(1)
+                                                        val h = videoSurfaceSize.height.coerceAtLeast(1)
+                                                        viewModel.sendNormalizedMouseEvent(
+                                                            action = "double_click",
+                                                            xNorm = offset.x / w,
+                                                            yNorm = offset.y / h,
+                                                            button = "left"
+                                                        )
+                                                    },
+                                                    onLongPress = { offset ->
+                                                        val w = videoSurfaceSize.width.coerceAtLeast(1)
+                                                        val h = videoSurfaceSize.height.coerceAtLeast(1)
+                                                        viewModel.sendNormalizedMouseEvent(
+                                                            action = "click",
+                                                            xNorm = offset.x / w,
+                                                            yNorm = offset.y / h,
+                                                            button = "right"
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            .pointerInput(sess.sessionId, isControlActive, videoSurfaceSize) {
+                                                detectDragGestures { change, _ ->
+                                                    change.consume()
+                                                    val w = videoSurfaceSize.width.coerceAtLeast(1)
+                                                    val h = videoSurfaceSize.height.coerceAtLeast(1)
+                                                    viewModel.sendNormalizedMouseEvent(
+                                                        action = "move",
+                                                        xNorm = change.position.x / w,
+                                                        yNorm = change.position.y / h
+                                                    )
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
                             val videoTrack = currentState.videoTrack
                             val eglContext = remember(currentState.session.sessionId) {
                                 viewModel.getEglContext()
@@ -256,6 +389,97 @@ fun ConnectedPcScreen(
                             }
                         }
                     }
+
+                    if (isControlActive) {
+                        Text(
+                            text = "Touchscreen: Tap = Click · Double-Tap = Double Click · Long-Press = Right Click · Drag = Move",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (sess.allowMouse) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(onClick = {
+                                    viewModel.sendNormalizedMouseEvent(
+                                        action = "scroll",
+                                        xNorm = viewModel.lastCursorXNorm,
+                                        yNorm = viewModel.lastCursorYNorm,
+                                        deltaY = 3
+                                    )
+                                }) { Text("Scroll Up") }
+                                OutlinedButton(onClick = {
+                                    viewModel.sendNormalizedMouseEvent(
+                                        action = "scroll",
+                                        xNorm = viewModel.lastCursorXNorm,
+                                        yNorm = viewModel.lastCursorYNorm,
+                                        deltaY = -3
+                                    )
+                                }) { Text("Scroll Down") }
+                                OutlinedButton(onClick = {
+                                    viewModel.sendNormalizedMouseEvent(
+                                        action = "click",
+                                        xNorm = viewModel.lastCursorXNorm,
+                                        yNorm = viewModel.lastCursorYNorm,
+                                        button = "right"
+                                    )
+                                }) { Text("Right Click") }
+                            }
+                        }
+
+                        if (sess.allowKeyboard) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    "Enter" to "Enter",
+                                    "Tab" to "Tab",
+                                    "Escape" to "Esc",
+                                    "Backspace" to "Bksp",
+                                    "Space" to "Space",
+                                    "ArrowUp" to "↑",
+                                    "ArrowDown" to "↓",
+                                    "ArrowLeft" to "←",
+                                    "ArrowRight" to "→"
+                                ).forEach { (keyName, label) ->
+                                    FilledTonalButton(onClick = { viewModel.sendKeyPress(keyName) }) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = keyboardInput,
+                                    onValueChange = { keyboardInput = it },
+                                    label = { Text("Type text to PC") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        viewModel.sendTypedText(keyboardInput) {
+                                            keyboardInput = ""
+                                        }
+                                    },
+                                    enabled = keyboardInput.isNotBlank()
+                                ) {
+                                    Text("Type")
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

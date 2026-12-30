@@ -97,6 +97,9 @@ PHASE5_MUTATING_OR_GATED_ACTIONS: frozenset[str] = frozenset(
         "browser_open_url",
         "browser_extract_text",
         "browser_capture_screenshot",
+        "browser_inspect_dom",
+        "browser_interact_element",
+        "browser_fill_form",
     }
 )
 
@@ -198,6 +201,7 @@ class WindowsAgentBridgeManager:
         self._manually_disconnected = False
         self._emergency_stopped = False
         self._connection_state = "offline"  # "offline" | "connecting" | "connected" | "error"
+        self._transport_mode = "offline"  # "offline" | "local_loopback" | "cloud_wss_tunnel"
         self._last_heartbeat_utc: Optional[str] = None
         self._last_error: Optional[str] = None
         self._runtime_summary: Optional[dict[str, Any]] = None
@@ -482,6 +486,35 @@ class WindowsAgentBridgeManager:
             return {
                 "url": safe_url,
                 "filename": resolved_shot.name,
+            }
+
+        if clean_action == "browser_inspect_dom":
+            browser_mod = _load_browser_agent_module()
+            safe_url = browser_mod.validate_url(str(raw_params.get("url") or ""))
+            max_elements = max(5, min(int(raw_params.get("max_elements") or 40), 100))
+            return {"url": safe_url, "max_elements": max_elements}
+
+        if clean_action == "browser_interact_element":
+            browser_mod = _load_browser_agent_module()
+            safe_url = browser_mod.validate_url(str(raw_params.get("url") or ""))
+            action_kind = str(raw_params.get("action_kind") or "click").strip().lower()
+            if action_kind not in browser_mod.ALLOWED_INTERACT_ACTIONS:
+                raise ValueError("Unsupported browser interaction kind. Allowed: click, focus, scroll_to.")
+            safe_selector = browser_mod.validate_safe_selector(str(raw_params.get("selector") or ""))
+            return {"url": safe_url, "action_kind": action_kind, "selector": safe_selector}
+
+        if clean_action == "browser_fill_form":
+            browser_mod = _load_browser_agent_module()
+            safe_url = browser_mod.validate_url(str(raw_params.get("url") or ""))
+            safe_fields = browser_mod.validate_safe_form_fields(raw_params.get("fields") or {})
+            submit = bool(raw_params.get("submit", False))
+            submit_sel = raw_params.get("submit_selector")
+            safe_submit_sel = browser_mod.validate_safe_selector(str(submit_sel)) if (submit and submit_sel) else None
+            return {
+                "url": safe_url,
+                "fields": safe_fields,
+                "submit": submit,
+                "submit_selector": safe_submit_sel,
             }
 
         raise ValueError(f"Unsupported desktop action: '{clean_action}'.")
@@ -844,7 +877,7 @@ class WindowsAgentBridgeManager:
                 popen_fn=self.custom_popen_fn,
             )
 
-        if action_type in {"browser_open_url", "browser_extract_text"} and (
+        if action_type in {"browser_open_url", "browser_extract_text", "browser_inspect_dom"} and (
             self.custom_browser_fetcher_fn is not None or cancel_event is not None
         ):
             if not self.is_token_configured() or self.custom_browser_fetcher_fn is not None:
@@ -852,6 +885,13 @@ class WindowsAgentBridgeManager:
                     return desktop_mod.browser_open_url(
                         canonical_params["url"],
                         headless=bool(canonical_params.get("headless", True)),
+                        cancel_event=cancel_event,
+                        fetcher_fn=self.custom_browser_fetcher_fn,
+                    )
+                if action_type == "browser_inspect_dom":
+                    return desktop_mod.browser_inspect_dom(
+                        canonical_params["url"],
+                        max_elements=int(canonical_params.get("max_elements", 40)),
                         cancel_event=cancel_event,
                         fetcher_fn=self.custom_browser_fetcher_fn,
                     )
@@ -1084,6 +1124,15 @@ class WindowsAgentBridgeManager:
         except Exception:
             pass
 
+        try:
+            try:
+                from app.cloud_connectivity import cloud_agent_tunnel_registry
+            except ModuleNotFoundError:
+                from backend.app.cloud_connectivity import cloud_agent_tunnel_registry
+            cloud_agent_tunnel_registry.broadcast_emergency_stop(reason=reason)
+        except Exception:
+            pass
+
         snap = self.get_ui_status_snapshot(probe=False)
         snap["emergency_stopped"] = True
         snap["cancelled_actions_count"] = cancelled_actions
@@ -1142,6 +1191,21 @@ class WindowsAgentBridgeManager:
             headers["Authorization"] = f"Bearer {token}"
         return headers
 
+    def _get_cloud_tunnel_registry(self):
+        try:
+            from ..cloud_connectivity import cloud_agent_tunnel_registry
+            return cloud_agent_tunnel_registry
+        except (ImportError, ValueError):
+            try:
+                from backend.app.cloud_connectivity import cloud_agent_tunnel_registry
+                return cloud_agent_tunnel_registry
+            except Exception:
+                try:
+                    from app.cloud_connectivity import cloud_agent_tunnel_registry
+                    return cloud_agent_tunnel_registry
+                except Exception:
+                    return None
+
     def _request_bridge(
         self,
         method: str,
@@ -1158,6 +1222,8 @@ class WindowsAgentBridgeManager:
         try:
             with urllib.request.urlopen(req, timeout=timeout_val) as resp:
                 raw = resp.read(65536).decode("utf-8", errors="replace")
+                with self._lock:
+                    self._transport_mode = "local_loopback"
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as http_err:
             raw_err = ""
@@ -1168,15 +1234,30 @@ class WindowsAgentBridgeManager:
             except Exception:
                 detail = f"Agent bridge returned HTTP {http_err.code}"
             raise RuntimeError(detail) from http_err
+        except urllib.error.URLError:
+            tunnel_reg = self._get_cloud_tunnel_registry()
+            if tunnel_reg is not None and tunnel_reg.has_connected_agent():
+                tunnel_resp = tunnel_reg.dispatch_rpc(
+                    method=method,
+                    path=path,
+                    payload=payload,
+                    timeout_seconds=max(timeout_val, 6.0),
+                )
+                with self._lock:
+                    self._transport_mode = "cloud_wss_tunnel"
+                return tunnel_resp
+            raise
 
     def probe_heartbeat(self) -> dict[str, Any]:
-        """Probe the loopback bridge /heartbeat endpoint to determine live connection health."""
+        """Probe the loopback bridge /heartbeat endpoint or active cloud WSS tunnel for live health."""
         with self._lock:
             if self._manually_disconnected:
                 self._connection_state = "offline"
+                self._transport_mode = "offline"
                 return {
                     "state": "offline",
                     "connected": False,
+                    "transport_mode": "offline",
                     "manually_disconnected": True,
                     "message": "Agent disconnected by user.",
                 }
@@ -1184,12 +1265,14 @@ class WindowsAgentBridgeManager:
         if not self.is_token_configured():
             with self._lock:
                 self._connection_state = "offline"
+                self._transport_mode = "offline"
                 self._last_error = (
                     "NEXORA_AGENT_TOKEN is not configured (requires at least 16 characters)."
                 )
             return {
                 "state": "offline",
                 "connected": False,
+                "transport_mode": "offline",
                 "token_configured": False,
                 "message": "Windows Local Agent token is not configured.",
             }
@@ -1199,6 +1282,7 @@ class WindowsAgentBridgeManager:
             now_utc = hb.get("last_heartbeat_utc") or hb.get("heartbeat_utc") or datetime.now(timezone.utc).isoformat()
             with self._lock:
                 self._connection_state = "connected"
+                t_mode = self._transport_mode if self._transport_mode != "offline" else "local_loopback"
                 self._last_heartbeat_utc = now_utc
                 self._last_error = None
                 self._runtime_summary = {
@@ -1206,25 +1290,28 @@ class WindowsAgentBridgeManager:
                     "platform": hb.get("platform", "Windows"),
                     "architecture": hb.get("architecture", "x64"),
                     "bind_host": hb.get("bind_host", "127.0.0.1"),
+                    "transport_mode": t_mode,
                     "read_only_mode": bool(hb.get("read_only_mode", True)),
                     "uptime_seconds": hb.get("uptime_seconds", 0),
                 }
             return {
                 "state": "connected",
                 "connected": True,
+                "transport_mode": t_mode,
                 "last_heartbeat_utc": now_utc,
                 "runtime_summary": self._runtime_summary,
             }
         except urllib.error.URLError:
             with self._lock:
                 self._connection_state = "offline"
+                self._transport_mode = "offline"
                 self._last_error = (
-                    f"Windows Local Agent is not running on {self._bridge_url}. "
-                    "Start it locally with: py desktop-agent/agent.py --serve"
+                    f"Windows Local Agent is offline (unreachable at {self._bridge_url} and no active WSS cloud tunnel)."
                 )
             return {
                 "state": "offline",
                 "connected": False,
+                "transport_mode": "offline",
                 "message": self._last_error,
             }
         except Exception as exc:
@@ -1235,6 +1322,7 @@ class WindowsAgentBridgeManager:
             return {
                 "state": "error",
                 "connected": False,
+                "transport_mode": self._transport_mode,
                 "message": err_msg,
             }
 
@@ -1245,8 +1333,11 @@ class WindowsAgentBridgeManager:
 
         approval = self.get_approval_status()
         recent_actions = self.list_desktop_actions(limit=25)
+        tunnel_reg = self._get_cloud_tunnel_registry()
+        cloud_tunnel_connected = bool(tunnel_reg and tunnel_reg.has_connected_agent())
         with self._lock:
             state = self._connection_state
+            transport_mode = self._transport_mode
             manually_disconnected = self._manually_disconnected
             emergency = self._emergency_stopped
             last_hb = self._last_heartbeat_utc
@@ -1254,7 +1345,9 @@ class WindowsAgentBridgeManager:
             summary = self._runtime_summary
 
         ui_badge = (
-            "Agent Connected"
+            "Agent Connected (Cloud WSS)"
+            if state == "connected" and transport_mode == "cloud_wss_tunnel"
+            else "Agent Connected"
             if state == "connected"
             else "Agent Connecting"
             if state == "connecting"
@@ -1267,6 +1360,8 @@ class WindowsAgentBridgeManager:
             "state": state,
             "ui_label": ui_badge,
             "connected": state == "connected",
+            "transport_mode": transport_mode,
+            "cloud_tunnel_connected": cloud_tunnel_connected,
             "manually_disconnected": manually_disconnected,
             "emergency_stopped": emergency,
             "token_configured": self.is_token_configured(),

@@ -63,6 +63,7 @@ fun AiAssistantScreen(navController: NavController) {
     val uiState by voiceViewModel.uiState.collectAsState()
     val multimodalState by multimodalViewModel.uiState.collectAsState()
     var docQuestionInput by remember { mutableStateOf("") }
+    var textMessageInput by remember { mutableStateOf("") }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -92,9 +93,40 @@ fun AiAssistantScreen(navController: NavController) {
         }
     }
 
+    val wakeWordController = remember { WakeWordController() }
+    val wakeStatus by wakeWordController.status.collectAsState()
+    val serviceStopSignal by VoiceForegroundService.stopRequestedSignal.collectAsState()
+    var lastHandledStopSignal by remember { mutableStateOf(serviceStopSignal) }
+
+    LaunchedEffect(uiState.isListening) {
+        if (uiState.isListening) {
+            wakeWordController.pauseForActiveCommandCapture()
+            VoiceForegroundService.startService(context, "Listening for voice command")
+        } else {
+            VoiceForegroundService.stopService(context)
+        }
+    }
+
+    LaunchedEffect(serviceStopSignal) {
+        if (serviceStopSignal > lastHandledStopSignal) {
+            lastHandledStopSignal = serviceStopSignal
+            wakeWordController.stopMonitoring("Stopped from microphone privacy notification.")
+            voiceViewModel.stopAllAudio()
+        }
+    }
+
+    LaunchedEffect(uiState.sessionState) {
+        if (uiState.sessionState == VoiceSessionState.EMERGENCY_LOCKED) {
+            wakeWordController.stopMonitoring("Emergency Stop active.")
+            VoiceForegroundService.stopService(context)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, voiceViewModel) {
         lifecycleOwner.lifecycle.addObserver(voiceViewModel)
         onDispose {
+            wakeWordController.stopMonitoring("Screen disposed.")
+            VoiceForegroundService.stopService(context)
             lifecycleOwner.lifecycle.removeObserver(voiceViewModel)
         }
     }
@@ -115,14 +147,19 @@ fun AiAssistantScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Nexora Voice Assistant") },
+                title = { Text("NEXORA JARVIS") },
                 navigationIcon = {
                     TextButton(onClick = { navController.popBackStack() }) {
                         Text("Back")
                     }
                 },
                 actions = {
-                    if (uiState.isListening || uiState.isSpeaking) {
+                    if (uiState.chatMessages.isNotEmpty() && !uiState.isStreamingReply) {
+                        TextButton(onClick = { voiceViewModel.clearConversation() }) {
+                            Text("New Chat")
+                        }
+                    }
+                    if (uiState.isListening || uiState.isSpeaking || uiState.isStreamingReply) {
                         Button(
                             onClick = { voiceViewModel.stopAllAudio() },
                             colors = ButtonDefaults.buttonColors(
@@ -144,13 +181,13 @@ fun AiAssistantScreen(navController: NavController) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Active Mic / Privacy Status Banner
+            // Active Mic / Brain / Privacy Status Banner
             Surface(
                 color = when {
                     uiState.sessionState == VoiceSessionState.EMERGENCY_LOCKED ->
                         MaterialTheme.colorScheme.errorContainer
                     uiState.isListening -> MaterialTheme.colorScheme.errorContainer
-                    uiState.isSpeaking -> MaterialTheme.colorScheme.primaryContainer
+                    uiState.isSpeaking || uiState.isStreamingReply -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 },
                 shape = MaterialTheme.shapes.medium,
@@ -160,17 +197,18 @@ fun AiAssistantScreen(navController: NavController) {
                     Text(
                         text = when {
                             uiState.sessionState == VoiceSessionState.EMERGENCY_LOCKED ->
-                                "EMERGENCY STOP ACTIVE — VOICE LOCKED"
+                                "EMERGENCY STOP ACTIVE — LOCKED"
                             uiState.isListening -> "MIC ACTIVE · Recording User Speech Only"
+                            uiState.isStreamingReply -> "NEXORA BRAIN THINKING · Tools & Reasoning"
                             uiState.isSpeaking -> "SPEAKING (${uiState.detectedLanguage.uppercase()}) · Tap Interrupt to Barge-In"
-                            else -> "Microphone Idle · Explicit Tap Required"
+                            else -> "Ready · Speak or Type (Hindi / Hinglish / English)"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = uiState.statusMessage,
+                        text = uiState.thinkingMessage ?: uiState.statusMessage,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -198,36 +236,241 @@ fun AiAssistantScreen(navController: NavController) {
                 }
             }
 
-            // Live Partial / Final Transcript Card
+            // Unified JARVIS Conversation Timeline
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Recognized Speech (${uiState.detectedLanguage.uppercase()})",
+                        text = "Conversation (${uiState.detectedLanguage.uppercase()})",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = when {
-                            uiState.partialTranscript.isNotBlank() -> uiState.partialTranscript
-                            uiState.finalTranscript.isNotBlank() -> uiState.finalTranscript
-                            else -> "Speak in Hindi, English, or Hinglish (e.g., 'Aaj ki briefing batao' or 'Create task Review notes')."
-                        },
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    if (uiState.lastAssistantResponse.isNotBlank()) {
-                        HorizontalDivider()
+
+                    if (uiState.partialTranscript.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Hearing: ${uiState.partialTranscript}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (uiState.chatMessages.isEmpty()) {
                         Text(
-                            text = "NEXORA Reply",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Text(
-                            text = uiState.lastAssistantResponse,
+                            text = "Speak or type naturally in Hindi, Hinglish, or English:",
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        val starterPrompts = listOf(
+                            "Jarvis, mera PC status batao",
+                            "Mere pending tasks check karo",
+                            "Chrome kholo aur YouTube open karo",
+                            "Kal subah 9 baje reminder dena"
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            starterPrompts.forEach { prompt ->
+                                OutlinedButton(
+                                    onClick = { voiceViewModel.sendTextMessage(prompt) },
+                                    enabled = uiState.sessionState != VoiceSessionState.EMERGENCY_LOCKED &&
+                                        !uiState.isStreamingReply,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(prompt, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            uiState.chatMessages.forEach { msg ->
+                                val isUser = msg.role == "user"
+                                Surface(
+                                    color = if (isUser) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isUser) {
+                                                "You (${msg.inputMode})"
+                                            } else if (msg.isStreaming) {
+                                                "NEXORA · Thinking…"
+                                            } else {
+                                                "NEXORA"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+
+                                        Text(
+                                            text = if (msg.text.isNotBlank()) msg.text else "Working on your request…",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+
+                                        if (msg.toolExecutions.isNotEmpty()) {
+                                            HorizontalDivider()
+                                            msg.toolExecutions.forEach { toolExec ->
+                                                val badge = when {
+                                                    toolExec.approvalRequired -> "APPROVAL QUEUED"
+                                                    toolExec.verified -> "VERIFIED"
+                                                    toolExec.ok -> "OK"
+                                                    else -> toolExec.status.uppercase()
+                                                }
+                                                Text(
+                                                    text = "• ${toolExec.label ?: toolExec.tool} [$badge]" +
+                                                        (toolExec.summary?.let { ": $it" } ?: ""),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (toolExec.ok) {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    } else {
+                                                        MaterialTheme.colorScheme.error
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        if (msg.clarificationQuestions.isNotEmpty()) {
+                                            msg.clarificationQuestions.forEach { q ->
+                                                Text(
+                                                    text = "? ${q.question}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.tertiary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline Interactive Approval Cards
+                    if (uiState.pendingApprovals.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = "Action Approvals",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        uiState.pendingApprovals.forEach { card ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = card.summary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Type: ${card.actionType ?: card.approvalType} · ID: ${card.targetId}" +
+                                            (card.resolvedStatus?.let { " · Status: $it" } ?: ""),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (card.resolvedStatus == null) {
+                                        if (card.requiresPrimaryPcApproval) {
+                                            Text(
+                                                text = "Requires Primary PC Approval (security policy). Approve on your Windows PC or cancel below.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { voiceViewModel.refreshDesktopActionStatus(card) },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Refresh Status")
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { voiceViewModel.resolveApproval(card, "cancel") },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Cancel")
+                                                }
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Button(
+                                                    onClick = { voiceViewModel.resolveApproval(card, "approve") },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Approve & Run")
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { voiceViewModel.resolveApproval(card, "reject") },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Reject")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Typed Message Input + Send / Stop Stream
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = textMessageInput,
+                            onValueChange = { textMessageInput = it },
+                            placeholder = { Text("Type Hindi / Hinglish / English…") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            enabled = uiState.sessionState != VoiceSessionState.EMERGENCY_LOCKED
+                        )
+                        if (uiState.isStreamingReply) {
+                            Button(
+                                onClick = { voiceViewModel.cancelStreamingReply() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("Stop")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val msg = textMessageInput
+                                    textMessageInput = ""
+                                    voiceViewModel.sendTextMessage(msg)
+                                },
+                                enabled = textMessageInput.isNotBlank() &&
+                                    uiState.sessionState != VoiceSessionState.EMERGENCY_LOCKED
+                            ) {
+                                Text("Send")
+                            }
+                        }
                     }
                 }
             }
@@ -251,7 +494,7 @@ fun AiAssistantScreen(navController: NavController) {
                     Text(if (uiState.isListening) "Stop Listening" else "Tap to Speak")
                 }
 
-                if (uiState.isSpeaking) {
+                if (uiState.isSpeaking || uiState.isStreamingReply) {
                     Button(
                         onClick = { voiceViewModel.interruptAndListen() },
                         colors = ButtonDefaults.buttonColors(
@@ -376,6 +619,35 @@ fun AiAssistantScreen(navController: NavController) {
                             checked = uiState.settings.handsFree,
                             onCheckedChange = { enabled ->
                                 voiceViewModel.updateSettings { it.copy(handsFree = enabled) }
+                            }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Opt-In Wake Word Gate", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = wakeStatus.statusNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = wakeStatus.optInEnabled,
+                            enabled = uiState.sessionState != VoiceSessionState.EMERGENCY_LOCKED,
+                            onCheckedChange = { enabled ->
+                                wakeWordController.setOptInEnabled(
+                                    enabled = enabled,
+                                    hasMicPermission = uiState.micPermissionGranted,
+                                    isEmergencyLocked = uiState.sessionState == VoiceSessionState.EMERGENCY_LOCKED,
+                                    onWakeDetected = { ensurePermissionAndListen() }
+                                )
                             }
                         )
                     }

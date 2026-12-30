@@ -35,6 +35,18 @@ interface RemoteApiService {
         @Body request: IceCandidateRequest
     ): Response<IceSubmitResponse>
 
+    @POST("remote/companion/sessions/{session_id}/request-control")
+    suspend fun requestRemoteControl(
+        @Path("session_id") sessionId: String,
+        @Body request: RequestControlBody = RequestControlBody()
+    ): Response<RemoteSessionSummary>
+
+    @POST("remote/companion/sessions/{session_id}/input")
+    suspend fun submitRemoteInput(
+        @Path("session_id") sessionId: String,
+        @Body request: RemoteInputSubmitRequest
+    ): Response<RemoteInputResponse>
+
     @POST("remote/companion/sessions/{session_id}/disconnect")
     suspend fun disconnectSession(
         @Path("session_id") sessionId: String
@@ -44,4 +56,12 @@ interface RemoteApiService {
     suspend fun emergencyStop(
         @Body request: EmergencyStopRequest = EmergencyStopRequest()
     ): Response<EmergencyStopResponse>
+
+    @POST("mobile/companion/push-token")
+    suspend fun registerPushToken(
+        @Body request: PushTokenRegisterRequest
+    ): Response<PushTokenRegisterResponse>
+
+    @GET("connectivity/status")
+    suspend fun getConnectivityStatus(): Response<ConnectivityStatusResponse>
 }

@@ -158,7 +158,9 @@ def is_rate_limiting_enabled() -> bool:
 
 def get_rate_limit_backend_name() -> str:
     raw = (os.getenv("NEXORA_RATE_LIMIT_BACKEND") or "sqlite").strip().lower()
-    return raw if raw in {"sqlite", "memory"} else "sqlite"
+    if raw in {"sqlite", "memory", "redis"}:
+        return raw
+    return "sqlite"
 
 
 def get_rate_limit_failure_mode() -> str:
@@ -529,8 +531,34 @@ def check_request_rate_limit(
     backend = backend_override or get_rate_limit_backend_name()
     failure_mode = failure_mode_override or get_rate_limit_failure_mode()
 
-    decision: RateLimitDecision
-    if backend == "memory":
+    decision: RateLimitDecision | None = None
+    if backend == "redis":
+        try:
+            try:
+                from ..redis_store import redis_coordination_store
+            except ImportError:
+                from backend.app.redis_store import redis_coordination_store
+            redis_res = redis_coordination_store.sliding_window_allow(
+                bucket_key,
+                limit=effective_limit,
+                window_seconds=effective_window,
+                now=now,
+            )
+            if redis_res is not None:
+                decision = RateLimitDecision(
+                    allowed=bool(redis_res["allowed"]),
+                    limit=int(redis_res["limit"]),
+                    remaining=int(redis_res["remaining"]),
+                    retry_after_seconds=int(redis_res["retry_after_seconds"]),
+                    reset_epoch=int(redis_res["reset_epoch"]),
+                    backend_used="redis",
+                )
+        except Exception:
+            decision = None
+
+    if decision is not None:
+        pass
+    elif backend == "memory":
         decision = _MEMORY_STORE.check_and_record(
             bucket_key,
             limit=effective_limit,

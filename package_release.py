@@ -148,12 +148,17 @@ def generate_release_zip(zip_filename: str = DEFAULT_ZIP_FILENAME) -> tuple[Path
 
     excluded_files = {
         ".env",
+        ".env.production",
+        ".env.local",
         ".DS_Store",
         "Thumbs.db",
         "nexora.db",
         "nexora.sqlite3",
         "test_nexora.db",
         "local.properties",
+        "keystore.properties",
+        "google-services.json",
+        "coturn.conf",
         "NEXORA-AI-FINAL-RELEASE-SOURCE.zip",
         "NEXORA-AI-FINAL-RELEASE-SOURCE.zip.sha256",
         "NEXORA-AI-RELEASE.zip",
@@ -192,7 +197,9 @@ def generate_release_zip(zip_filename: str = DEFAULT_ZIP_FILENAME) -> tuple[Path
         if any(part in excluded_dirs for part in rel_path.parts[:-1]):
             continue
         lower_name = item.name.lower()
-        if item.name in excluded_files or (lower_name.startswith(".env.") and lower_name != ".env.example"):
+        if item.name in excluded_files or (lower_name.startswith(".env.") and not lower_name.endswith(".example")):
+            continue
+        if "service-account" in lower_name or "service_account" in lower_name:
             continue
         if item.suffix.lower() in excluded_suffixes:
             continue

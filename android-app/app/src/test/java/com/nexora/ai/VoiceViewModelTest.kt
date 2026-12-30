@@ -1,9 +1,17 @@
 package com.nexora.ai
 
+import com.nexora.ai.data.models.CompanionActionDecisionRequest
+import com.nexora.ai.data.models.CompanionActionDecisionResponse
+import com.nexora.ai.data.models.CompanionDesktopActionStatusResponse
+import com.nexora.ai.data.models.CompanionPendingApprovalDto
+import com.nexora.ai.data.models.CompanionToolExecutionDto
+import com.nexora.ai.data.models.MobileConverseRequest
+import com.nexora.ai.data.models.MobileConverseResponse
 import com.nexora.ai.data.models.MobileVoiceCommandCancelResponse
 import com.nexora.ai.data.models.MobileVoiceCommandConfirmResponse
 import com.nexora.ai.data.models.MobileVoiceCommandResponse
 import com.nexora.ai.voice.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -127,6 +135,80 @@ class VoiceViewModelTest {
                 MobileVoiceCommandCancelResponse(commandId = commandId, deviceId = "dev_1", status = "cancelled")
             )
         }
+    }
+
+    private class FakeUnifiedGateway : VoiceCommandGateway {
+        override val supportsUnifiedConverse: Boolean = true
+        var lastRequest: MobileConverseRequest? = null
+        var lastDecisionRequest: CompanionActionDecisionRequest? = null
+        var streamCancelled = false
+        var suspendGate: CompletableDeferred<Unit>? = null
+        var eventsToEmit: List<CompanionStreamEvent> = emptyList()
+        var nextStreamResult: VoiceGatewayResult<MobileConverseResponse> = VoiceGatewayResult.Success(
+            MobileConverseResponse(
+                conversationId = "conv_1",
+                reply = "Aapka PC online hai aur 2 tasks pending hain.",
+                toolExecutions = listOf(
+                    CompanionToolExecutionDto(
+                        tool = "get_pc_status",
+                        label = "Check PC Status",
+                        status = "executed",
+                        ok = true,
+                        verified = true,
+                        summary = "PC connected"
+                    )
+                )
+            )
+        )
+        var nextDecisionResult: VoiceGatewayResult<CompanionActionDecisionResponse> = VoiceGatewayResult.Success(
+            CompanionActionDecisionResponse(approvalType = "automation_plan", status = "approved")
+        )
+        var nextActionStatus: VoiceGatewayResult<CompanionDesktopActionStatusResponse> = VoiceGatewayResult.Success(
+            CompanionDesktopActionStatusResponse(actionId = "act_1", actionType = "launch_app", lifecycleState = "executed")
+        )
+
+        override suspend fun submitCommand(
+            commandText: String,
+            requestId: String
+        ): VoiceGatewayResult<MobileVoiceCommandResponse> = error("Legacy path unused")
+
+        override suspend fun confirmCommand(
+            commandId: String,
+            paramsHash: String?
+        ): VoiceGatewayResult<MobileVoiceCommandConfirmResponse> = error("Legacy path unused")
+
+        override suspend fun cancelCommand(commandId: String): VoiceGatewayResult<MobileVoiceCommandCancelResponse> =
+            error("Legacy path unused")
+
+        override suspend fun streamConverse(
+            request: MobileConverseRequest,
+            onEvent: suspend (CompanionStreamEvent) -> Unit
+        ): VoiceGatewayResult<MobileConverseResponse> {
+            lastRequest = request
+            for (ev in eventsToEmit) {
+                onEvent(ev)
+            }
+            suspendGate?.let { gate ->
+                try {
+                    gate.await()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    streamCancelled = true
+                    throw e
+                }
+            }
+            return nextStreamResult
+        }
+
+        override suspend fun decideApproval(
+            request: CompanionActionDecisionRequest
+        ): VoiceGatewayResult<CompanionActionDecisionResponse> {
+            lastDecisionRequest = request
+            return nextDecisionResult
+        }
+
+        override suspend fun getDesktopActionStatus(
+            actionId: String
+        ): VoiceGatewayResult<CompanionDesktopActionStatusResponse> = nextActionStatus
     }
 
     @Before
@@ -289,4 +371,131 @@ class VoiceViewModelTest {
         assertEquals(VoiceSessionState.EMERGENCY_LOCKED, vm.uiState.value.sessionState)
         assertFalse(vm.startListening())
     }
+
+    @Test
+    fun `unified voice turn routes through AI brain and populates chat tools and TTS`() = runTest {
+        val speech = FakeSpeechAdapter()
+        val tts = FakeTtsAdapter()
+        val focus = FakeAudioFocusAdapter()
+        val gateway = FakeUnifiedGateway()
+        gateway.eventsToEmit = listOf(
+            CompanionStreamEvent.Started("conv_unified_1", "req_u1"),
+            CompanionStreamEvent.ToolStarted("tc_1", "get_pc_status", "Checking PC Status"),
+            CompanionStreamEvent.TextChunk("Aapka PC "),
+            CompanionStreamEvent.TextChunk("online hai.")
+        )
+        gateway.nextStreamResult = VoiceGatewayResult.Success(
+            MobileConverseResponse(
+                conversationId = "conv_unified_1",
+                reply = "Aapka PC online hai aur sab theek hai.",
+                toolExecutions = listOf(
+                    CompanionToolExecutionDto(
+                        callId = "tc_1",
+                        tool = "get_pc_status",
+                        label = "Check PC Status",
+                        status = "executed",
+                        ok = true,
+                        verified = true,
+                        summary = "Desktop bridge connected"
+                    )
+                )
+            )
+        )
+
+        val vm = VoiceViewModel(speech, tts, focus, gateway, isInitiallyPaired = true)
+        vm.updateMicPermission(true)
+        vm.processRecognizedSpeech("Jarvis, mera PC status batao", 0.95f)
+        advanceUntilIdle()
+
+        assertEquals("voice", gateway.lastRequest?.inputMode)
+        assertEquals("hinglish", gateway.lastRequest?.preferredLanguage)
+        assertEquals("conv_unified_1", vm.uiState.value.conversationId)
+        assertEquals(2, vm.uiState.value.chatMessages.size)
+        val assistantMsg = vm.uiState.value.chatMessages.last()
+        assertEquals("Aapka PC online hai aur sab theek hai.", assistantMsg.text)
+        assertTrue(assistantMsg.toolExecutions.first().verified)
+        assertEquals("Aapka PC online hai aur sab theek hai.", tts.spokenText)
+    }
+
+    @Test
+    fun `sendTextMessage queues desktop approval card and refreshes status cleanly`() = runTest {
+        val speech = FakeSpeechAdapter()
+        val tts = FakeTtsAdapter()
+        val focus = FakeAudioFocusAdapter()
+        val gateway = FakeUnifiedGateway()
+        val approvalCard = CompanionPendingApprovalDto(
+            approvalType = "desktop_action",
+            targetId = "act_chrome_1",
+            actionId = "act_chrome_1",
+            actionType = "launch_app",
+            paramsHash = "sha_abc",
+            summary = "Launch Google Chrome",
+            canCompanionApprove = false,
+            requiresPrimaryPcApproval = true
+        )
+        gateway.eventsToEmit = listOf(
+            CompanionStreamEvent.ApprovalRequired(approvalCard)
+        )
+        gateway.nextStreamResult = VoiceGatewayResult.Success(
+            MobileConverseResponse(
+                conversationId = "conv_chrome",
+                reply = "Chrome kholne ka request Primary PC approval ke liye queue kar diya hai.",
+                pendingApprovals = listOf(approvalCard)
+            )
+        )
+
+        val vm = VoiceViewModel(speech, tts, focus, gateway, isInitiallyPaired = true)
+        vm.sendTextMessage("Chrome kholo aur YouTube open karo")
+        advanceUntilIdle()
+
+        assertEquals("text", gateway.lastRequest?.inputMode)
+        assertEquals(1, vm.uiState.value.pendingApprovals.size)
+        assertTrue(vm.uiState.value.pendingApprovals.first().requiresPrimaryPcApproval)
+
+        vm.refreshDesktopActionStatus(approvalCard)
+        advanceUntilIdle()
+        assertEquals("executed", vm.uiState.value.pendingApprovals.first().resolvedStatus)
+    }
+
+    @Test
+    fun `interruptAndListen cancels active unified SSE stream and starts listening`() = runTest {
+        val speech = FakeSpeechAdapter()
+        val tts = FakeTtsAdapter()
+        val focus = FakeAudioFocusAdapter()
+        val gateway = FakeUnifiedGateway()
+        gateway.suspendGate = CompletableDeferred()
+
+        val vm = VoiceViewModel(speech, tts, focus, gateway, isInitiallyPaired = true)
+        vm.updateMicPermission(true)
+        vm.sendTextMessage("Aaj ka weather aur tasks batao")
+        testScheduler.runCurrent()
+
+        assertTrue(vm.uiState.value.isStreamingReply)
+        assertTrue(vm.interruptAndListen())
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(gateway.streamCancelled)
+        assertFalse(vm.uiState.value.isStreamingReply)
+        assertTrue(vm.uiState.value.isListening)
+    }
+
+    @Test
+    fun `parseCompanionSseEvent parses approval_required and chunk frames accurately`() {
+        val approvalEv = PairingVoiceCommandGateway.parseCompanionSseEvent(
+            "approval_required",
+            """{"approval_type":"desktop_action","action_id":"act_99","action_type":"launch_app","params_hash":"ph1","summary":"Launch Chrome","can_companion_approve":false,"requires_primary_pc_approval":true}"""
+        )
+        assertTrue(approvalEv is CompanionStreamEvent.ApprovalRequired)
+        val app = (approvalEv as CompanionStreamEvent.ApprovalRequired).approval
+        assertEquals("act_99", app.targetId)
+        assertFalse(app.canCompanionApprove)
+        assertTrue(app.requiresPrimaryPcApproval)
+
+        val chunkEv = PairingVoiceCommandGateway.parseCompanionSseEvent(
+            "chunk",
+            """{"delta":"Namaste! "}"""
+        )
+        assertEquals(CompanionStreamEvent.TextChunk("Namaste! "), chunkEv)
+    }
 }
+

@@ -12,12 +12,27 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.nexora.ai.data.api.PairingApiService
+import com.nexora.ai.data.models.CompanionActionDecisionRequest
+import com.nexora.ai.data.models.CompanionActionDecisionResponse
+import com.nexora.ai.data.models.CompanionClarificationQuestionDto
+import com.nexora.ai.data.models.CompanionDesktopActionStatusResponse
+import com.nexora.ai.data.models.CompanionPendingApprovalDto
+import com.nexora.ai.data.models.CompanionToolExecutionDto
+import com.nexora.ai.data.models.MobileConverseRequest
+import com.nexora.ai.data.models.MobileConverseResponse
 import com.nexora.ai.data.models.MobileVoiceCommandCancelResponse
 import com.nexora.ai.data.models.MobileVoiceCommandConfirmRequest
 import com.nexora.ai.data.models.MobileVoiceCommandConfirmResponse
 import com.nexora.ai.data.models.MobileVoiceCommandRequest
 import com.nexora.ai.data.models.MobileVoiceCommandResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
@@ -69,7 +84,22 @@ sealed class VoiceGatewayResult<out T> {
         VoiceGatewayResult<Nothing>()
 }
 
+sealed class CompanionStreamEvent {
+    data class Started(val conversationId: String, val requestId: String?) : CompanionStreamEvent()
+    data class AgentStatus(val message: String, val phase: String? = null) : CompanionStreamEvent()
+    data class ToolStarted(val callId: String?, val tool: String, val label: String) : CompanionStreamEvent()
+    data class ToolCompleted(val execution: CompanionToolExecutionDto) : CompanionStreamEvent()
+    data class ToolFailed(val tool: String, val error: String) : CompanionStreamEvent()
+    data class ApprovalRequired(val approval: CompanionPendingApprovalDto) : CompanionStreamEvent()
+    data class TextChunk(val text: String) : CompanionStreamEvent()
+    data class Done(val response: MobileConverseResponse) : CompanionStreamEvent()
+    data class Failed(val httpCode: Int?, val message: String, val isNetworkError: Boolean = false) : CompanionStreamEvent()
+}
+
 interface VoiceCommandGateway {
+    val supportsUnifiedConverse: Boolean
+        get() = false
+
     suspend fun submitCommand(
         commandText: String,
         requestId: String = "and_${UUID.randomUUID()}"
@@ -81,6 +111,26 @@ interface VoiceCommandGateway {
     ): VoiceGatewayResult<MobileVoiceCommandConfirmResponse>
 
     suspend fun cancelCommand(commandId: String): VoiceGatewayResult<MobileVoiceCommandCancelResponse>
+
+    suspend fun converse(
+        request: MobileConverseRequest
+    ): VoiceGatewayResult<MobileConverseResponse> =
+        VoiceGatewayResult.Failure(501, "Unified converse is not supported by this gateway.")
+
+    suspend fun streamConverse(
+        request: MobileConverseRequest,
+        onEvent: suspend (CompanionStreamEvent) -> Unit
+    ): VoiceGatewayResult<MobileConverseResponse> = converse(request)
+
+    suspend fun decideApproval(
+        request: CompanionActionDecisionRequest
+    ): VoiceGatewayResult<CompanionActionDecisionResponse> =
+        VoiceGatewayResult.Failure(501, "Unified approval decisions are not supported by this gateway.")
+
+    suspend fun getDesktopActionStatus(
+        actionId: String
+    ): VoiceGatewayResult<CompanionDesktopActionStatusResponse> =
+        VoiceGatewayResult.Failure(501, "Desktop action status polling is not supported by this gateway.")
 }
 
 class AndroidSpeechRecognizerAdapter(private val context: Context) : SpeechRecognizerAdapter {
@@ -325,6 +375,10 @@ class PairingVoiceCommandGateway(
     private val apiServiceProvider: () -> PairingApiService
 ) : VoiceCommandGateway {
 
+    private val gson = Gson()
+
+    override val supportsUnifiedConverse: Boolean = true
+
     override suspend fun submitCommand(
         commandText: String,
         requestId: String
@@ -340,7 +394,7 @@ class PairingVoiceCommandGateway(
             if (resp.isSuccessful && body != null) {
                 VoiceGatewayResult.Success(body)
             } else {
-                VoiceGatewayResult.Failure(resp.code(), mapHttpMessage(resp.code()))
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
             }
         } catch (_: IOException) {
             VoiceGatewayResult.Failure(
@@ -366,7 +420,7 @@ class PairingVoiceCommandGateway(
             if (resp.isSuccessful && body != null) {
                 VoiceGatewayResult.Success(body)
             } else {
-                VoiceGatewayResult.Failure(resp.code(), mapHttpMessage(resp.code()))
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
             }
         } catch (_: IOException) {
             VoiceGatewayResult.Failure(
@@ -386,7 +440,7 @@ class PairingVoiceCommandGateway(
             if (resp.isSuccessful && body != null) {
                 VoiceGatewayResult.Success(body)
             } else {
-                VoiceGatewayResult.Failure(resp.code(), mapHttpMessage(resp.code()))
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
             }
         } catch (_: IOException) {
             VoiceGatewayResult.Failure(null, "Network connection lost while cancelling action.", isNetworkError = true)
@@ -395,11 +449,240 @@ class PairingVoiceCommandGateway(
         }
     }
 
+    override suspend fun converse(
+        request: MobileConverseRequest
+    ): VoiceGatewayResult<MobileConverseResponse> {
+        return try {
+            val resp = apiServiceProvider().converseUnified(request)
+            val body = resp.body()
+            if (resp.isSuccessful && body != null) {
+                VoiceGatewayResult.Success(body)
+            } else {
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: IOException) {
+            VoiceGatewayResult.Failure(
+                httpCode = null,
+                message = "Network connection lost while contacting NEXORA AI brain.",
+                isNetworkError = true
+            )
+        } catch (e: Exception) {
+            VoiceGatewayResult.Failure(null, e.message ?: "Unexpected conversation error.")
+        }
+    }
+
+    override suspend fun streamConverse(
+        request: MobileConverseRequest,
+        onEvent: suspend (CompanionStreamEvent) -> Unit
+    ): VoiceGatewayResult<MobileConverseResponse> {
+        return try {
+            val resp = apiServiceProvider().converseUnifiedStream(request)
+            if (!resp.isSuccessful) {
+                val detail = extractErrorDetail(resp.errorBody()?.string(), resp.code())
+                return VoiceGatewayResult.Failure(resp.code(), detail)
+            }
+            val body = resp.body()
+                ?: return VoiceGatewayResult.Failure(502, "Empty streaming response from NEXORA backend.")
+
+            var doneResponse: MobileConverseResponse? = null
+            var streamFailure: VoiceGatewayResult.Failure? = null
+
+            withContext(Dispatchers.IO) {
+                body.use { responseBody ->
+                    val source = responseBody.source()
+                    var currentEvent = ""
+                    val dataBuilder = StringBuilder()
+
+                    suspend fun dispatchBufferedFrame() {
+                        if (currentEvent.isEmpty() && dataBuilder.isEmpty()) return
+                        val rawData = dataBuilder.toString().trim()
+                        val evName = currentEvent.ifEmpty { "message" }
+                        currentEvent = ""
+                        dataBuilder.setLength(0)
+
+                        val parsed = parseCompanionSseEvent(evName, rawData, gson) ?: return
+                        onEvent(parsed)
+                        when (parsed) {
+                            is CompanionStreamEvent.Done -> doneResponse = parsed.response
+                            is CompanionStreamEvent.Failed -> {
+                                streamFailure = VoiceGatewayResult.Failure(parsed.httpCode, parsed.message, parsed.isNetworkError)
+                            }
+                            else -> Unit
+                        }
+                    }
+
+                    while (!source.exhausted()) {
+                        currentCoroutineContext().ensureActive()
+                        val line = source.readUtf8Line() ?: break
+                        val trimmed = line.trimEnd('\r')
+                        if (trimmed.isEmpty()) {
+                            dispatchBufferedFrame()
+                            if (doneResponse != null || streamFailure != null) break
+                        } else if (trimmed.startsWith("event:")) {
+                            currentEvent = trimmed.removePrefix("event:").trim()
+                        } else if (trimmed.startsWith("data:")) {
+                            if (dataBuilder.isNotEmpty()) dataBuilder.append('\n')
+                            dataBuilder.append(trimmed.removePrefix("data:").trim())
+                        }
+                    }
+                    if (doneResponse == null && streamFailure == null) {
+                        dispatchBufferedFrame()
+                    }
+                }
+            }
+
+            doneResponse?.let { VoiceGatewayResult.Success(it) }
+                ?: streamFailure
+                ?: VoiceGatewayResult.Failure(502, "AI stream closed before finishing.")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: IOException) {
+            VoiceGatewayResult.Failure(
+                httpCode = null,
+                message = "Streaming connection interrupted while contacting NEXORA backend.",
+                isNetworkError = true
+            )
+        } catch (e: Exception) {
+            VoiceGatewayResult.Failure(null, e.message ?: "Unexpected streaming error.")
+        }
+    }
+
+    override suspend fun decideApproval(
+        request: CompanionActionDecisionRequest
+    ): VoiceGatewayResult<CompanionActionDecisionResponse> {
+        return try {
+            val resp = apiServiceProvider().decideCompanionAction(request)
+            val body = resp.body()
+            if (resp.isSuccessful && body != null) {
+                VoiceGatewayResult.Success(body)
+            } else {
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
+            }
+        } catch (_: IOException) {
+            VoiceGatewayResult.Failure(null, "Network connection lost while updating approval.", isNetworkError = true)
+        } catch (e: Exception) {
+            VoiceGatewayResult.Failure(null, e.message ?: "Failed to update approval.")
+        }
+    }
+
+    override suspend fun getDesktopActionStatus(
+        actionId: String
+    ): VoiceGatewayResult<CompanionDesktopActionStatusResponse> {
+        return try {
+            val resp = apiServiceProvider().getCompanionActionStatus(actionId)
+            val body = resp.body()
+            if (resp.isSuccessful && body != null) {
+                VoiceGatewayResult.Success(body)
+            } else {
+                VoiceGatewayResult.Failure(resp.code(), extractErrorDetail(resp.errorBody()?.string(), resp.code()))
+            }
+        } catch (_: IOException) {
+            VoiceGatewayResult.Failure(null, "Network connection lost while refreshing status.", isNetworkError = true)
+        } catch (e: Exception) {
+            VoiceGatewayResult.Failure(null, e.message ?: "Failed to fetch desktop action status.")
+        }
+    }
+
+    private fun extractErrorDetail(rawBody: String?, code: Int): String {
+        if (!rawBody.isNullOrBlank()) {
+            try {
+                val root = JsonParser.parseString(rawBody)
+                if (root.isJsonObject) {
+                    val detailEl = root.asJsonObject.get("detail")
+                    if (detailEl != null && detailEl.isJsonPrimitive) {
+                        val msg = detailEl.asString.trim()
+                        if (msg.isNotEmpty()) return msg
+                    }
+                }
+            } catch (_: Exception) {
+                // Fall back to HTTP code mapping below
+            }
+        }
+        return mapHttpMessage(code)
+    }
+
     private fun mapHttpMessage(code: Int): String = when (code) {
         401 -> "Device credential missing or expired. Re-pair your Android companion."
         403 -> "Paired device lacks required permission scope."
+        409 -> "Duplicate request rejected. Please retry cleanly."
         423 -> "Emergency Stop is active. Voice actions are locked."
         429 -> "Rate limit reached. Please wait a moment."
+        503 -> "AI service is unavailable or missing GEMINI_API_KEY."
         else -> "Command rejected by backend (HTTP $code)."
     }
+
+    companion object {
+        fun parseCompanionSseEvent(
+            eventName: String,
+            rawData: String,
+            gson: Gson = Gson()
+        ): CompanionStreamEvent? {
+            if (rawData.isBlank()) return null
+            return try {
+                val jsonObj = JsonParser.parseString(rawData).asJsonObject
+                when (eventName.lowercase(Locale.US)) {
+                    "start" -> CompanionStreamEvent.Started(
+                        conversationId = jsonObj.get("conversation_id")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        requestId = jsonObj.get("request_id")?.takeIf { !it.isJsonNull }?.asString
+                    )
+                    "agent_status" -> CompanionStreamEvent.AgentStatus(
+                        message = jsonObj.get("message")?.takeIf { !it.isJsonNull }?.asString ?: "Thinking…",
+                        phase = jsonObj.get("phase")?.takeIf { !it.isJsonNull }?.asString
+                    )
+                    "tool_started" -> CompanionStreamEvent.ToolStarted(
+                        callId = jsonObj.get("call_id")?.takeIf { !it.isJsonNull }?.asString,
+                        tool = jsonObj.get("tool")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        label = jsonObj.get("label")?.takeIf { !it.isJsonNull }?.asString ?: "Running tool"
+                    )
+                    "tool_completed" -> {
+                        val dto = gson.fromJson(jsonObj, CompanionToolExecutionDto::class.java)
+                        CompanionStreamEvent.ToolCompleted(dto)
+                    }
+                    "tool_failed" -> CompanionStreamEvent.ToolFailed(
+                        tool = jsonObj.get("tool")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        error = jsonObj.get("error")?.takeIf { !it.isJsonNull }?.asString ?: "Tool execution failed"
+                    )
+                    "approval_required" -> {
+                        val dto = CompanionPendingApprovalDto(
+                            approvalType = jsonObj.get("approval_type")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                            targetId = (jsonObj.get("action_id") ?: jsonObj.get("approval_id") ?: jsonObj.get("plan_id") ?: jsonObj.get("target_id"))
+                                ?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                            actionId = jsonObj.get("action_id")?.takeIf { !it.isJsonNull }?.asString,
+                            approvalId = jsonObj.get("approval_id")?.takeIf { !it.isJsonNull }?.asString,
+                            planId = jsonObj.get("plan_id")?.takeIf { !it.isJsonNull }?.asString,
+                            actionType = jsonObj.get("action_type")?.takeIf { !it.isJsonNull }?.asString,
+                            paramsHash = jsonObj.get("params_hash")?.takeIf { !it.isJsonNull }?.asString,
+                            expiresAtUtc = jsonObj.get("expires_at_utc")?.takeIf { !it.isJsonNull }?.asString,
+                            summary = jsonObj.get("summary")?.takeIf { !it.isJsonNull }?.asString ?: "Approval required",
+                            canCompanionApprove = jsonObj.get("can_companion_approve")?.takeIf { !it.isJsonNull }?.asBoolean
+                                ?: (jsonObj.get("approval_type")?.takeIf { !it.isJsonNull }?.asString != "desktop_action"),
+                            requiresPrimaryPcApproval = jsonObj.get("requires_primary_pc_approval")?.takeIf { !it.isJsonNull }?.asBoolean
+                                ?: (jsonObj.get("approval_type")?.takeIf { !it.isJsonNull }?.asString == "desktop_action")
+                        )
+                        CompanionStreamEvent.ApprovalRequired(dto)
+                    }
+                    "chunk" -> {
+                        val txt = (jsonObj.get("delta") ?: jsonObj.get("text"))
+                            ?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                        if (txt.isEmpty()) null else CompanionStreamEvent.TextChunk(txt)
+                    }
+                    "done" -> {
+                        val doneDto = gson.fromJson(jsonObj, MobileConverseResponse::class.java)
+                        CompanionStreamEvent.Done(doneDto)
+                    }
+                    "error" -> CompanionStreamEvent.Failed(
+                        httpCode = jsonObj.get("code")?.takeIf { !it.isJsonNull }?.asInt,
+                        message = jsonObj.get("detail")?.takeIf { !it.isJsonNull }?.asString
+                            ?: "AI assistant conversation failed."
+                    )
+                    else -> null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 }
+

@@ -1,0 +1,18 @@
+# NEXORA AI Production Reverse Proxy (Automatic HTTPS + WSS + SSE Unbuffered Streaming)
+{$NEXORA_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    reverse_proxy nexora-backend:8000 {
+        # Ensure SSE (/chat/stream, /mobile/companion/converse/stream) and WebSockets (/ws/*) stream immediately
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

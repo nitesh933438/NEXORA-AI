@@ -28,6 +28,7 @@ import {
   formatAttachmentStructureSummary,
   type ConversationSummary,
   type AgentToolActivity,
+  type PendingChatApprovalItem,
   type ResearchActivityState,
   type UploadedAttachment,
   type FileAnalysisResult,
@@ -66,6 +67,7 @@ export interface ChatWorkspaceProps {
     streaming?: boolean;
     agentStatus?: string;
     toolCalls?: AgentToolActivity[];
+    pendingApprovals?: PendingChatApprovalItem[];
     research?: ResearchActivityState;
     detectedLanguage?: string;
     ttsLocale?: string;
@@ -78,6 +80,11 @@ export interface ChatWorkspaceProps {
   };
   agentBusy: boolean;
   handleSetAgentApproval: (approved: boolean, tools: string[]) => Promise<void>;
+  onResolveChatApproval?: (
+    msgIdx: number,
+    approval: PendingChatApprovalItem,
+    decision: "approve" | "reject" | "cancel"
+  ) => Promise<void>;
   renderFormattedText: (text: string) => React.ReactNode;
   voice: {
     listening: boolean;
@@ -130,6 +137,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   agentBridge,
   agentBusy,
   handleSetAgentApproval,
+  onResolveChatApproval,
   renderFormattedText,
   voice,
   error,
@@ -413,7 +421,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               {tc.error && (
                                 <small className="tool-call-detail tool-call-error">{tc.error}</small>
                               )}
-                              {tc.status === "approval_required" && (
+                              {tc.status === "approval_required" &&
+                                !tc.artifacts?.action_id &&
+                                !tc.artifacts?.approval_id && (
                                 <div className="tool-approval-prompt">
                                   <span>
                                     {isToolCurrentlyApproved
@@ -451,6 +461,69 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         })}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {m.role === "assistant" && m.pendingApprovals && m.pendingApprovals.length > 0 && (
+                  <div className="agent-activity-box" aria-label="Pending Action Approvals">
+                    {m.pendingApprovals.map(card => (
+                      <div key={`${card.approval_type}_${card.target_id}`} className="p5-approval-card">
+                        <div className="p5-approval-card-header">
+                          <div>
+                            <strong>{card.summary}</strong>
+                            <div>
+                              <small>
+                                {card.action_type || card.approval_type} · <code>{card.target_id}</code>
+                              </small>
+                            </div>
+                          </div>
+                          <span
+                            className={`status-pill ${
+                              card.resolved_status === "succeeded" ||
+                              card.resolved_status === "executed" ||
+                              card.resolved_status === "approved"
+                                ? "good"
+                                : card.resolved_status === "cancelled" ||
+                                    card.resolved_status === "rejected" ||
+                                    card.resolved_status === "failed"
+                                  ? "bad"
+                                  : "connecting"
+                            }`}
+                          >
+                            {card.resolved_status || "Awaiting Approval"}
+                          </span>
+                        </div>
+                        {card.error && (
+                          <small className="tool-call-detail tool-call-error">{card.error}</small>
+                        )}
+                        {!card.resolved_status && onResolveChatApproval && (
+                          <div className="tool-approval-actions" style={{ marginTop: 8 }}>
+                            <button
+                              type="button"
+                              className="primary-button approval-btn"
+                              disabled={agentBusy}
+                              onClick={() => void onResolveChatApproval(i, card, "approve")}
+                            >
+                              <Check size={12}/> Approve &amp; Execute
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-button approval-btn"
+                              disabled={agentBusy}
+                              onClick={() =>
+                                void onResolveChatApproval(
+                                  i,
+                                  card,
+                                  card.approval_type === "desktop_action" ? "cancel" : "reject"
+                                )
+                              }
+                            >
+                              <X size={12}/> Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
 

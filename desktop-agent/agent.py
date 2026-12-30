@@ -35,7 +35,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 import hashlib
 import math
@@ -76,6 +76,9 @@ PHASE5_AGENT_ACTIONS = {
     "browser_open_url",
     "browser_extract_text",
     "browser_capture_screenshot",
+    "browser_inspect_dom",
+    "browser_interact_element",
+    "browser_fill_form",
 }
 
 ALLOWED_ACTIONS = READ_ONLY_ACTIONS | PHASE5_AGENT_ACTIONS
@@ -165,6 +168,30 @@ ALLOWLISTED_APPLICATIONS: dict[str, dict[str, Any]] = {
         "description": "Visual Studio Code editor.",
         "windows_executables": ["Code.exe", "code.cmd"],
         "posix_executables": ["code"],
+        "fixed_args": [],
+    },
+    "chrome": {
+        "app_id": "chrome",
+        "display_name": "Google Chrome",
+        "description": "Google Chrome desktop web browser.",
+        "windows_executables": [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            "chrome.exe",
+        ],
+        "posix_executables": ["google-chrome", "chromium-browser", "chromium"],
+        "fixed_args": [],
+    },
+    "msedge": {
+        "app_id": "msedge",
+        "display_name": "Microsoft Edge",
+        "description": "Microsoft Edge desktop web browser.",
+        "windows_executables": [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            "msedge.exe",
+        ],
+        "posix_executables": ["microsoft-edge"],
         "fixed_args": [],
     },
     "python_version_check": {
@@ -1290,6 +1317,59 @@ def browser_capture_screenshot(
     return sanitize_output_structure(res)
 
 
+def browser_inspect_dom(
+    url: str,
+    *,
+    max_elements: int = 40,
+    cancel_event: Optional[threading.Event] = None,
+    fetcher_fn: Optional[Callable[[str], tuple[str, int, str]]] = None,
+) -> dict[str, Any]:
+    mod = _load_browser_agent_module()
+    res = mod.inspect_approved_dom(
+        url,
+        max_elements=max_elements,
+        cancel_event=cancel_event,
+        fetcher_fn=fetcher_fn,
+    )
+    return sanitize_output_structure(res)
+
+
+def browser_interact_element(
+    url: str,
+    *,
+    action_kind: str = "click",
+    selector: str,
+    cancel_event: Optional[threading.Event] = None,
+) -> dict[str, Any]:
+    mod = _load_browser_agent_module()
+    res = mod.interact_approved_element(
+        url,
+        action_kind=action_kind,
+        selector=selector,
+        cancel_event=cancel_event,
+    )
+    return sanitize_output_structure(res)
+
+
+def browser_fill_form(
+    url: str,
+    *,
+    fields: dict[str, Any],
+    submit: bool = False,
+    submit_selector: Optional[str] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> dict[str, Any]:
+    mod = _load_browser_agent_module()
+    res = mod.fill_approved_form(
+        url,
+        fields=fields,
+        submit=submit,
+        submit_selector=submit_selector,
+        cancel_event=cancel_event,
+    )
+    return sanitize_output_structure(res)
+
+
 def run_action(
     action: str,
     execute: bool = False,
@@ -1385,6 +1465,24 @@ def run_action(
             url=str(opts.get("url") or ""),
             filename=str(opts.get("filename") or "browser_screenshot.png"),
             workspace_root=effective_ws_root,
+        )
+    if action == "browser_inspect_dom":
+        return browser_inspect_dom(
+            url=str(opts.get("url") or ""),
+            max_elements=int(opts.get("max_elements", 40)),
+        )
+    if action == "browser_interact_element":
+        return browser_interact_element(
+            url=str(opts.get("url") or ""),
+            action_kind=str(opts.get("action_kind") or "click"),
+            selector=str(opts.get("selector") or ""),
+        )
+    if action == "browser_fill_form":
+        return browser_fill_form(
+            url=str(opts.get("url") or ""),
+            fields=opts.get("fields") if isinstance(opts.get("fields"), dict) else {},
+            submit=bool(opts.get("submit", False)),
+            submit_selector=opts.get("submit_selector"),
         )
 
     raise ValueError("Unsupported action")
@@ -1960,6 +2058,216 @@ class DesktopAgentBridgeServer:
             return False
         return hmac.compare_digest(self._auth_token, candidate.strip())
 
+    def dispatch_rpc_request(
+        self,
+        method: str,
+        path: str,
+        payload: Optional[dict[str, Any]] = None,
+    ) -> tuple[int, dict[str, Any]]:
+        """Execute a validated bridge endpoint request cleanly for loopback HTTP or outbound WSS tunnel."""
+        clean_method = (method or "GET").upper().strip()
+        clean_path = (path or "").strip()
+        body = payload if isinstance(payload, dict) else {}
+
+        if clean_method == "GET":
+            if clean_path in {"/heartbeat", "/health"}:
+                if self.emergency_stopped:
+                    return 423, {
+                        "status": "emergency_stopped",
+                        "error": "Desktop Agent is locked by Emergency Stop.",
+                    }
+                if not self.connected:
+                    return 503, {
+                        "status": "disconnected",
+                        "error": "Desktop Agent is currently disconnected.",
+                    }
+                self.last_heartbeat_utc = datetime.now(timezone.utc).isoformat()
+                data = agent_status()
+                data["last_heartbeat_utc"] = self.last_heartbeat_utc
+                data["emergency_stopped"] = self.emergency_stopped
+                return 200, data
+
+            if clean_path == "/audit-log":
+                return 200, {
+                    "status": "ok",
+                    "events": list(self.security_audit_events),
+                }
+
+            if clean_path == "/remote-input/status":
+                return 200, {
+                    "status": "ok",
+                    "emergency_stopped": self.emergency_stopped,
+                    "connected": self.connected,
+                    "active_capabilities": self.remote_input_capabilities.active_count(),
+                    "screen_bounds": get_screen_bounds(),
+                }
+
+            return 404, {"status": "error", "error": "Unknown agent bridge endpoint."}
+
+        if clean_method == "POST":
+            if clean_path == "/emergency-stop":
+                self.emergency_stopped = True
+                self.connected = False
+                revoked_caps = self.remote_input_capabilities.revoke(None)
+                reason = str(body.get("reason") or "Emergency stop triggered by user.")
+                self.record_audit_event("emergency_stop", "locked", f"{reason} (revoked_caps={revoked_caps})")
+                return 200, {
+                    "status": "emergency_stopped",
+                    "emergency_stopped": True,
+                    "revoked_remote_capabilities": revoked_caps,
+                    "message": "Windows Local Agent Emergency Stop engaged. All actions and remote input capabilities are locked.",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+
+            if clean_path == "/disconnect":
+                self.connected = False
+                revoked_caps = self.remote_input_capabilities.revoke(None)
+                self.record_audit_event("disconnect", "ok", f"Agent disconnected (revoked_caps={revoked_caps}).")
+                return 200, {
+                    "status": "disconnected",
+                    "revoked_remote_capabilities": revoked_caps,
+                    "message": "Windows Local Agent disconnected from bridge.",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+
+            if clean_path == "/connect":
+                self.emergency_stopped = False
+                self.connected = True
+                self.last_heartbeat_utc = datetime.now(timezone.utc).isoformat()
+                self.record_audit_event("connect", "ok", "Agent connected and armed.")
+                return 200, {
+                    "status": "online",
+                    "message": "Windows Local Agent connected to bridge.",
+                    "last_heartbeat_utc": self.last_heartbeat_utc,
+                }
+
+            if clean_path == "/execute":
+                if self.emergency_stopped:
+                    self.record_audit_event("execute_blocked_emergency_stop", "denied", "Emergency stop active")
+                    return 423, {
+                        "status": "emergency_stopped",
+                        "error": "Windows Local Agent is locked by Emergency Stop. Reconnect explicitly to resume.",
+                    }
+
+                if not self.connected:
+                    return 503, {
+                        "status": "disconnected",
+                        "error": "Windows Local Agent is disconnected. Reconnect the agent to execute read-only tools.",
+                    }
+
+                action = str(body.get("action") or "").strip()
+                params = body.get("params") if isinstance(body.get("params"), dict) else {}
+                execute_flag = bool(body.get("execute", True))
+
+                if action not in ALLOWED_ACTIONS:
+                    self.record_audit_event("disallowed_action_rejected", "denied", f"action={action}")
+                    return 400, {
+                        "status": "error",
+                        "error": f"Action '{action}' is not in the desktop agent allowlist.",
+                    }
+
+                if self.action_delay_seconds > 0:
+                    time.sleep(self.action_delay_seconds)
+
+                try:
+                    self.last_heartbeat_utc = datetime.now(timezone.utc).isoformat()
+                    result = run_action(
+                        action,
+                        execute=execute_flag,
+                        params=params,
+                        workspace_root=self.workspace_root,
+                    )
+                    self.record_audit_event("action_executed", "ok", f"action={action}")
+                    return 200, {"status": "ok", "action": action, "data": result}
+                except PermissionError as perm_err:
+                    self.record_audit_event("action_permission_denied", "denied", f"action={action}: {perm_err}")
+                    return 403, {"status": "error", "error": str(perm_err)}
+                except FileNotFoundError as fnf_err:
+                    self.record_audit_event("action_file_not_found", "denied", f"action={action}: {fnf_err}")
+                    return 404, {"status": "error", "error": str(fnf_err)}
+                except (ValueError, FileExistsError) as val_err:
+                    self.record_audit_event("action_validation_error", "denied", f"action={action}: {val_err}")
+                    return 400, {"status": "error", "error": str(val_err)}
+                except Exception:
+                    self.record_audit_event("action_execution_failed", "error", f"action={action}")
+                    return 500, {"status": "error", "error": "Agent action execution failed."}
+
+            if clean_path == "/remote-input/grant":
+                if self.emergency_stopped:
+                    return 423, {"status": "error", "error": "Desktop Agent is locked by Emergency Stop."}
+                if not self.connected:
+                    return 503, {"status": "error", "error": "Desktop Agent is disconnected."}
+                try:
+                    granted = self.remote_input_capabilities.grant(
+                        session_id=str(body.get("session_id") or ""),
+                        device_id=str(body.get("device_id") or ""),
+                        capability_id=str(body.get("capability_id") or ""),
+                        capability_secret=str(body.get("capability_secret") or ""),
+                        allow_mouse=bool(body.get("allow_mouse", False)),
+                        allow_keyboard=bool(body.get("allow_keyboard", False)),
+                        expires_at_epoch=float(body.get("expires_at_epoch") or 0.0),
+                        screen_width=int(body.get("screen_width") or 1920),
+                        screen_height=int(body.get("screen_height") or 1080),
+                    )
+                    self.record_audit_event(
+                        "remote_input_capability_granted",
+                        "ok",
+                        f"session_id={granted['session_id']} device_id={granted['device_id']}",
+                    )
+                    return 200, {"status": "ok", "data": granted}
+                except Exception as exc:
+                    self.record_audit_event("remote_input_grant_rejected", "denied", str(exc))
+                    return 400, {"status": "error", "error": str(exc)}
+
+            if clean_path == "/remote-input/revoke":
+                sid = body.get("session_id")
+                revoked_n = self.remote_input_capabilities.revoke(str(sid) if sid else None)
+                self.record_audit_event(
+                    "remote_input_capability_revoked",
+                    "ok",
+                    f"session_id={sid or 'ALL'} count={revoked_n}",
+                )
+                return 200, {"status": "ok", "revoked_count": revoked_n}
+
+            if clean_path == "/remote-input/execute":
+                if self.emergency_stopped:
+                    self.record_audit_event("remote_input_blocked_emergency_stop", "denied", "emergency_stop")
+                    return 423, {"status": "error", "error": "Desktop Agent is locked by Emergency Stop."}
+                if not self.connected:
+                    return 503, {"status": "error", "error": "Desktop Agent is disconnected."}
+                try:
+                    validated_ev = self.remote_input_capabilities.validate_and_authorize(
+                        session_id=str(body.get("session_id") or ""),
+                        device_id=str(body.get("device_id") or ""),
+                        capability_id=str(body.get("capability_id") or ""),
+                        capability_secret=str(body.get("capability_secret") or ""),
+                        event_id=str(body.get("event_id") or ""),
+                        input_event=body.get("input_event") if isinstance(body.get("input_event"), dict) else {},
+                    )
+                    exec_out = execute_os_remote_input(
+                        validated_ev,
+                        input_executor_fn=self.custom_input_executor_fn,
+                    )
+                    self.record_audit_event(
+                        "remote_input_executed",
+                        str(exec_out.get("status", "ok")),
+                        f"session_id={body.get('session_id')} kind={validated_ev.get('kind')} action={validated_ev.get('action')}",
+                    )
+                    return 200, {"status": "ok", "data": exec_out}
+                except PermissionError as perm_err:
+                    self.record_audit_event("remote_input_denied", "denied", str(perm_err))
+                    return 403, {"status": "error", "error": str(perm_err)}
+                except ValueError as val_err:
+                    self.record_audit_event("remote_input_invalid", "denied", str(val_err))
+                    return 400, {"status": "error", "error": str(val_err)}
+                except Exception:
+                    self.record_audit_event("remote_input_error", "error", "execution_failed")
+                    return 500, {"status": "error", "error": "Remote input execution failed."}
+
+            return 404, {"status": "error", "error": "Unknown agent bridge endpoint."}
+
+        return 405, {"status": "error", "error": f"Unsupported method '{clean_method}'."}
+
     def _build_handler(self):
         bridge = self
 
@@ -2354,8 +2662,180 @@ class DesktopAgentBridgeServer:
             self._thread = None
 
 
+def validate_cloud_wss_url(raw_url: str) -> str:
+    """Validate outbound cloud control-plane tunnel URL (must use wss:// or loopback ws:// for local tests)."""
+    clean = (raw_url or "").strip()
+    parsed = urlparse(clean)
+    scheme = (parsed.scheme or "").lower()
+    hostname = (parsed.hostname or "").lower()
+    if not clean or not parsed.netloc:
+        raise ValueError("Cloud tunnel URL cannot be empty.")
+    if scheme == "wss":
+        return clean
+    if scheme == "ws" and hostname in {"127.0.0.1", "localhost", "::1"}:
+        return clean
+    raise ValueError("Cloud tunnel URL must use wss:// (ws:// is only permitted on local loopback).")
+
+
+class OutboundCloudTunnelClient:
+    """Authenticated outbound WSS tunnel connecting the Windows agent to the cloud control plane."""
+
+    def __init__(
+        self,
+        *,
+        cloud_wss_url: str,
+        auth_token: str,
+        bridge: DesktopAgentBridgeServer,
+        agent_id: Optional[str] = None,
+        heartbeat_interval_seconds: float = 20.0,
+    ):
+        self.cloud_wss_url = validate_cloud_wss_url(cloud_wss_url)
+        self.auth_token = (auth_token or "").strip()
+        if len(self.auth_token) < MIN_TOKEN_LENGTH:
+            raise ValueError(f"Agent token must be at least {MIN_TOKEN_LENGTH} characters.")
+        self.bridge = bridge
+        self.agent_id = (agent_id or f"pc_{socket.gethostname()}").strip()[:80]
+        self.heartbeat_interval_seconds = max(5.0, float(heartbeat_interval_seconds))
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.connected = False
+        self.last_error: Optional[str] = None
+
+    def build_auth_envelope(self) -> dict[str, Any]:
+        return {
+            "type": "auth",
+            "token": self.auth_token,
+            "agent_id": self.agent_id,
+            "device_name": socket.gethostname()[:64] or "Windows PC",
+            "platform": platform.system() or "Windows",
+            "app_version": AGENT_VERSION,
+            "capabilities": sorted(ALLOWED_ACTIONS),
+        }
+
+    def handle_control_frame(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
+        """Process a single incoming cloud tunnel control frame and return outgoing response frames."""
+        if not isinstance(frame, dict):
+            return []
+        ftype = str(frame.get("type") or "").strip().lower()
+        if ftype == "emergency_stop":
+            reason = str(frame.get("reason") or "Emergency stop pushed from cloud control plane.")
+            self.bridge.emergency_stopped = True
+            self.bridge.connected = False
+            self.bridge.remote_input_capabilities.revoke(None)
+            self.bridge.record_audit_event("tunnel_emergency_stop", "locked", reason[:180])
+            return [
+                {
+                    "type": "emergency_stop_ack",
+                    "agent_id": self.agent_id,
+                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                }
+            ]
+        if ftype == "rpc_request":
+            req_id = str(frame.get("request_id") or "").strip()
+            method = str(frame.get("method") or "GET").upper()
+            path = str(frame.get("path") or "/")
+            payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
+            ack_frame = {
+                "type": "rpc_ack",
+                "request_id": req_id,
+                "agent_id": self.agent_id,
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            status_code, resp_body = self.bridge.dispatch_rpc_request(method, path, payload)
+            resp_frame = {
+                "type": "rpc_response",
+                "request_id": req_id,
+                "agent_id": self.agent_id,
+                "status_code": status_code,
+                "body": resp_body,
+                "error": resp_body.get("error") if status_code >= 400 else None,
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            return [ack_frame, resp_frame]
+        return []
+
+    async def _run_async_loop(self) -> None:
+        import asyncio
+        try:
+            import websockets  # type: ignore
+        except ImportError as exc:
+            self.last_error = "Python package 'websockets' is required for outbound WSS tunnel mode."
+            raise RuntimeError(self.last_error) from exc
+
+        backoff = 1.0
+        while not self._stop_event.is_set():
+            try:
+                async with websockets.connect(
+                    self.cloud_wss_url,
+                    additional_headers={"Authorization": f"Bearer {self.auth_token}"},
+                    ping_interval=self.heartbeat_interval_seconds,
+                    ping_timeout=15.0,
+                    max_size=1024 * 1024,
+                ) as ws:
+                    await ws.send(json.dumps(self.build_auth_envelope()))
+                    self.connected = True
+                    self.last_error = None
+                    backoff = 1.0
+                    self.bridge.record_audit_event("cloud_tunnel_connected", "ok", f"agent_id={self.agent_id}")
+
+                    async def _heartbeat_sender() -> None:
+                        while not self._stop_event.is_set():
+                            await asyncio.sleep(self.heartbeat_interval_seconds)
+                            await ws.send(
+                                json.dumps(
+                                    {
+                                        "type": "ping",
+                                        "agent_id": self.agent_id,
+                                        "client_ts_ms": int(time.time() * 1000),
+                                    }
+                                )
+                            )
+
+                    hb_task = asyncio.create_task(_heartbeat_sender())
+                    try:
+                        async for raw_msg in ws:
+                            if self._stop_event.is_set():
+                                break
+                            try:
+                                frame = json.loads(raw_msg)
+                            except Exception:
+                                continue
+                            for out_frame in self.handle_control_frame(frame):
+                                await ws.send(json.dumps(out_frame))
+                    finally:
+                        hb_task.cancel()
+            except Exception as exc:
+                self.connected = False
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                self.bridge.record_audit_event("cloud_tunnel_reconnect_wait", "warning", self.last_error[:180])
+                if self._stop_event.is_set():
+                    break
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2.0, 30.0)
+
+    def start_background(self) -> None:
+        import asyncio
+
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+
+        def _runner() -> None:
+            asyncio.run(self._run_async_loop())
+
+        self._thread = threading.Thread(target=_runner, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self.connected = False
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NEXORA local desktop agent and loopback bridge")
+    parser = argparse.ArgumentParser(description="NEXORA local desktop agent and loopback/WSS bridge")
     parser.add_argument(
         "action",
         nargs="?",
@@ -2384,6 +2864,11 @@ def main() -> None:
         help="Loopback port to bind (default: 8765).",
     )
     parser.add_argument(
+        "--cloud-tunnel-url",
+        default=os.getenv("NEXORA_CLOUD_WSS_URL", ""),
+        help="Optional authenticated outbound WSS cloud tunnel endpoint (e.g. wss://api.example.com/ws/agent/tunnel).",
+    )
+    parser.add_argument(
         "--generate-token",
         action="store_true",
         help="Generate a cryptographically secure 256-bit NEXORA_AGENT_TOKEN and exit.",
@@ -2402,6 +2887,15 @@ def main() -> None:
                 "Generate one with: py agent.py --generate-token"
             )
         server = DesktopAgentBridgeServer(auth_token=token, host=args.host, port=args.port)
+        tunnel_client: Optional[OutboundCloudTunnelClient] = None
+        if (args.cloud_tunnel_url or "").strip():
+            tunnel_client = OutboundCloudTunnelClient(
+                cloud_wss_url=args.cloud_tunnel_url.strip(),
+                auth_token=token,
+                bridge=server,
+            )
+            tunnel_client.start_background()
+            print(f"NEXORA Outbound WSS Tunnel armed -> {tunnel_client.cloud_wss_url}")
         print(
             f"NEXORA Windows Local Agent Bridge v{AGENT_VERSION} listening on "
             f"http://{server.bind_host}:{server.requested_port} (permission-gated allowlist mode)"
@@ -2410,6 +2904,8 @@ def main() -> None:
             server.start(background=False)
         except KeyboardInterrupt:
             print("\nShutting down NEXORA Windows Local Agent Bridge gracefully...")
+            if tunnel_client is not None:
+                tunnel_client.stop()
             server.stop()
         return
 

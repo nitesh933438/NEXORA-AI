@@ -253,6 +253,25 @@ export interface AgentToolActivity {
   summary?: string;
   error?: string;
   approval_required?: boolean;
+  ok?: boolean;
+  verified?: boolean;
+  artifacts?: Record<string, any>;
+}
+
+export interface PendingChatApprovalItem {
+  approval_type: "desktop_action" | "automation_plan" | "voice_command" | string;
+  target_id: string;
+  action_id?: string | null;
+  approval_id?: string | null;
+  plan_id?: string | null;
+  action_type?: string;
+  params_hash?: string | null;
+  expires_at_utc?: string | null;
+  summary: string;
+  can_companion_approve?: boolean;
+  requires_primary_pc_approval?: boolean;
+  resolved_status?: string;
+  error?: string;
 }
 
 export interface AgentActivityState {
@@ -278,11 +297,63 @@ export const DEFAULT_TOOL_LABELS: Record<string, string> = {
   list_tasks: "Listing workspace tasks",
   get_project_task_summary: "Reading project task progress",
   generate_task_plan: "Generating draft task plan",
+  list_allowlisted_apps: "Listing allowlisted Windows apps",
+  list_allowed_browser_hosts: "Listing allowed browser domains",
+  list_open_windows: "Listing open Windows windows",
+  list_workspace_files: "Listing files in approved workspace",
+  read_workspace_file: "Reading approved workspace file",
+  list_reminders: "Checking smart reminders",
+  list_automation_jobs: "Checking scheduled automation jobs",
+  create_task: "Creating task",
+  complete_task: "Marking task completed",
+  create_reminder: "Creating smart reminder",
+  request_launch_app: "Preparing Windows app launch approval",
+  request_focus_window: "Preparing window focus approval",
+  request_desktop_notification: "Preparing desktop notification approval",
+  request_workspace_write: "Preparing workspace file write approval",
+  request_browser_action: "Preparing browser automation approval",
+  plan_and_schedule_automation: "Planning automation workflow",
+  execute_automation_plan: "Running approved automation plan",
 };
 
 export function getHumanToolLabel(toolName: string, providedLabel?: string): string {
   if (providedLabel && providedLabel.trim()) return providedLabel.trim();
   return DEFAULT_TOOL_LABELS[toolName] || `Running ${toolName}`;
+}
+
+export function extractPendingApprovalFromFrame(
+  frame: SSEEventFrame
+): PendingChatApprovalItem | null {
+  if (!frame || frame.event !== "approval_required" || !frame.data) {
+    return null;
+  }
+  const d = frame.data;
+  const approvalType = String(
+    d.approval_type || (d.action_id ? "desktop_action" : "automation_plan")
+  ).trim();
+  const targetId = String(
+    d.action_id || d.approval_id || d.plan_id || d.target_id || ""
+  ).trim();
+  if (!targetId) return null;
+  return {
+    approval_type: approvalType,
+    target_id: targetId,
+    action_id: d.action_id ?? null,
+    approval_id: d.approval_id ?? null,
+    plan_id: d.plan_id ?? null,
+    action_type: d.action_type ? String(d.action_type) : undefined,
+    params_hash: d.params_hash ?? null,
+    expires_at_utc: d.expires_at_utc ?? null,
+    summary: String(d.summary || d.action_type || "Action approval required"),
+    can_companion_approve:
+      typeof d.can_companion_approve === "boolean"
+        ? d.can_companion_approve
+        : approvalType !== "desktop_action",
+    requires_primary_pc_approval:
+      typeof d.requires_primary_pc_approval === "boolean"
+        ? d.requires_primary_pc_approval
+        : approvalType === "desktop_action",
+  };
 }
 
 /**
@@ -371,11 +442,18 @@ export function applyAgentSSEEvent(
           : "completed";
     const summary =
       typeof frame.data?.summary === "string" ? frame.data.summary.trim() : undefined;
+    const artifacts =
+      frame.data?.artifacts && typeof frame.data.artifacts === "object"
+        ? frame.data.artifacts
+        : undefined;
     upsertTool(callId, tool, {
       status,
       label: getHumanToolLabel(tool, frame.data?.label),
       summary,
       approval_required: isApprovalReq,
+      ok: typeof frame.data?.ok === "boolean" ? frame.data.ok : undefined,
+      verified: typeof frame.data?.verified === "boolean" ? frame.data.verified : undefined,
+      artifacts,
     });
     return {
       agentStatus: prev.agentStatus,

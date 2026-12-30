@@ -84,6 +84,21 @@ class RemoteViewModel(
     var activePrivacyNotice: String? by mutableStateOf(null)
         private set
 
+    var dataChannelOpen: Boolean by mutableStateOf(false)
+        private set
+
+    var isRequestingControl: Boolean by mutableStateOf(false)
+        private set
+
+    var controlFeedback: String? by mutableStateOf(null)
+        private set
+
+    var lastCursorXNorm: Float by mutableStateOf(0.5f)
+        private set
+
+    var lastCursorYNorm: Float by mutableStateOf(0.5f)
+        private set
+
     private var peerSession: RemotePeerSession? = null
     private var signalPollJob: Job? = null
     private var recoveryJob: Job? = null
@@ -93,6 +108,7 @@ class RemoteViewModel(
     private var peerConnected: Boolean = false
     private var offerAppliedForActiveSession: Boolean = false
     private var lastPcIceSeq: Int = 0
+    private var lastMoveDispatchedMs: Long = 0L
 
     fun getEglContext(): EglBase.Context? = peerSession?.getEglContext()
 
@@ -283,6 +299,13 @@ class RemoteViewModel(
                 }
             }
 
+            override fun onDataChannelStateChanged(isOpen: Boolean) {
+                viewModelScope.launch {
+                    if (attemptToken != sessionTokenCounter) return@launch
+                    dataChannelOpen = isOpen
+                }
+            }
+
             override fun onPeerError(message: String) {
                 viewModelScope.launch {
                     if (attemptToken != sessionTokenCounter) return@launch
@@ -332,6 +355,7 @@ class RemoteViewModel(
                                 shouldStopPolling = true
                                 return@fold
                             }
+                            evaluateConnectedState()
                         }
 
                         val offer = resp.offerSdp
@@ -589,6 +613,143 @@ class RemoteViewModel(
         refreshSessions()
     }
 
+    fun requestRemoteControl(note: String = "Requested remote mouse and keyboard control from Android.") {
+        val sid = currentSessionId ?: return
+        if (emergencyStopped || isRequestingControl) return
+        val sess = activeSessionSummary ?: return
+        if (sess.remoteControlEnabled) return
+
+        isRequestingControl = true
+        controlFeedback = null
+        viewModelScope.launch {
+            val res = repository.requestRemoteControl(sid, note)
+            isRequestingControl = false
+            res.fold(
+                onSuccess = { updated ->
+                    activeSessionSummary = updated
+                    evaluateConnectedState()
+                    controlFeedback = "Remote control requested. Approve the prompt on your Windows PC."
+                },
+                onFailure = { err ->
+                    controlFeedback = err.message ?: "Failed to request remote control."
+                }
+            )
+        }
+    }
+
+    fun sendNormalizedMouseEvent(
+        action: String,
+        xNorm: Float,
+        yNorm: Float,
+        button: String = "left",
+        deltaY: Int = 0
+    ) {
+        val sid = currentSessionId ?: return
+        val sess = activeSessionSummary ?: return
+        if (emergencyStopped || !sess.remoteControlEnabled || !sess.allowMouse) return
+
+        val clampedX = xNorm.coerceIn(0f, 1f)
+        val clampedY = yNorm.coerceIn(0f, 1f)
+        lastCursorXNorm = clampedX
+        lastCursorYNorm = clampedY
+
+        if (action == "move") {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastMoveDispatchedMs < 55L) return
+            lastMoveDispatchedMs = nowMs
+        }
+
+        val inputMap = mutableMapOf<String, Any>(
+            "kind" to "mouse",
+            "action" to action,
+            "x_norm" to clampedX.toDouble(),
+            "y_norm" to clampedY.toDouble()
+        )
+        if (action == "click" || action == "double_click") {
+            inputMap["button"] = button
+        }
+        if (action == "scroll" && deltaY != 0) {
+            inputMap["delta_y"] = deltaY.coerceIn(-10, 10)
+        }
+
+        val eventId = "mobin_${UUID.randomUUID()}"
+        viewModelScope.launch {
+            val res = repository.submitRemoteInput(
+                sessionId = sid,
+                eventId = eventId,
+                capabilityId = sess.capabilityId,
+                kind = "mouse",
+                inputEvent = inputMap
+            )
+            res.onFailure { err ->
+                controlFeedback = err.message
+            }
+        }
+    }
+
+    fun sendKeyPress(key: String, modifiers: List<String> = emptyList()) {
+        val sid = currentSessionId ?: return
+        val sess = activeSessionSummary ?: return
+        if (emergencyStopped || !sess.remoteControlEnabled || !sess.allowKeyboard) return
+
+        val inputMap = mutableMapOf<String, Any>(
+            "kind" to "keyboard",
+            "action" to "key_press",
+            "key" to key,
+            "modifiers" to modifiers
+        )
+        val eventId = "mobin_${UUID.randomUUID()}"
+        viewModelScope.launch {
+            val res = repository.submitRemoteInput(
+                sessionId = sid,
+                eventId = eventId,
+                capabilityId = sess.capabilityId,
+                kind = "keyboard",
+                inputEvent = inputMap
+            )
+            res.onFailure { err ->
+                controlFeedback = err.message
+            }
+        }
+    }
+
+    fun sendTypedText(rawText: String, onSent: () -> Unit = {}) {
+        val sid = currentSessionId ?: return
+        val sess = activeSessionSummary ?: return
+        if (emergencyStopped || !sess.remoteControlEnabled || !sess.allowKeyboard) return
+        val text = rawText.trimEnd('\r', '\n')
+        if (text.isEmpty()) return
+
+        val inputMap = mapOf<String, Any>(
+            "kind" to "keyboard",
+            "action" to "type_text",
+            "text" to text.take(80)
+        )
+        val eventId = "mobin_${UUID.randomUUID()}"
+        viewModelScope.launch {
+            val res = repository.submitRemoteInput(
+                sessionId = sid,
+                eventId = eventId,
+                capabilityId = sess.capabilityId,
+                kind = "keyboard",
+                inputEvent = inputMap
+            )
+            res.fold(
+                onSuccess = {
+                    controlFeedback = null
+                    onSent()
+                },
+                onFailure = { err ->
+                    controlFeedback = err.message ?: "Failed to type remote text."
+                }
+            )
+        }
+    }
+
+    fun clearControlFeedback() {
+        controlFeedback = null
+    }
+
     private fun tearDownLocalSession(cancelRecovery: Boolean = true) {
         if (cancelRecovery) {
             cancelRecoveryWindow()
@@ -600,6 +761,9 @@ class RemoteViewModel(
         currentSessionId = null
         attachedVideoTrack = null
         peerConnected = false
+        dataChannelOpen = false
+        isRequestingControl = false
+        controlFeedback = null
         offerAppliedForActiveSession = false
         lastPcIceSeq = 0
         activeSessionSummary = null

@@ -1,7 +1,7 @@
 {
   "project": "NEXORA AI",
   "version": "1.0.0",
-  "audit_date": "2026-12-27",
+  "audit_date": "2026-12-30",
   "package": "Clean Windows & Android Production Source Release",
   "release_status": "SOURCE_VERIFIED_HOST_BUILD_PENDING",
   "source_verification": {
@@ -10,8 +10,8 @@
     "python_compile": "passed",
     "pyinstaller_spec_ast": "passed",
     "python_unittest": {
-      "total": 357,
-      "passed": 287,
+      "total": 367,
+      "passed": 297,
       "failed": 0,
       "errors": 0,
       "skipped": 70,
@@ -19,6 +19,10 @@
         "fastapi_testclient_absent": 69,
         "live_gemini_api_key_required": 1
       }
+    },
+    "phases_3_to_9_ecosystem_tests": {
+      "passed": 5,
+      "failed": 0
     },
     "android_jdk_detection_spec_tests": {
       "status": "passed_offline_model",

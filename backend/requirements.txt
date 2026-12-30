@@ -13,3 +13,8 @@ openpyxl>=3.1.0,<4
 Pillow>=10.0.0,<12
 pytesseract>=0.3.10,<1
 tzdata>=2024.1
+websockets>=12.0,<15
+psycopg[binary]>=3.2,<4
+pgvector>=0.3,<1
+redis>=5.0,<6
+

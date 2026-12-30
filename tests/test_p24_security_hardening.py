@@ -333,6 +333,24 @@ class TestPhase24ApiRequestThrottling(unittest.TestCase):
                 )
             self.assertEqual(ctx503.exception.status_code, 503)
 
+        # 3. A configured Redis limiter must also fail closed when Redis is unavailable.
+        with patch(
+            "backend.app.redis_store.redis_coordination_store.sliding_window_allow",
+            return_value=None,
+        ):
+            with self.assertRaises(RateLimitHTTPException) as redis_ctx503:
+                check_request_rate_limit(
+                    req,
+                    policy_name="auth_bootstrap",
+                    limit=5,
+                    window_seconds=60.0,
+                    now=t0 + 3.0,
+                    custom_db_path=self.db_path,
+                    backend_override="redis",
+                    failure_mode_override="fail_closed",
+                )
+            self.assertEqual(redis_ctx503.exception.status_code, 503)
+
     def test_main_routes_use_dependency_throttling_not_streaming_middleware(self) -> None:
         main_src = (ROOT_DIR / "backend" / "app" / "main.py").read_text(encoding="utf-8")
         self.assertIn('@app.post("/auth/bootstrap", dependencies=[RateLimitAuthBootstrap])', main_src)

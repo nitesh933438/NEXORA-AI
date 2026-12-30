@@ -82,6 +82,6 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-release.ps1 -RequireBi
 
 ## 5. Zaroori Notes
 - `GEMINI_API_KEY` ko sirf `backend\.env` me rakhein (kabhi frontend ya git me na dalein).
-- **Source verification vs native/device status:** Source tests PASS (357 ran, 287 passed, 70 env-dependent skips: 69 FastAPI/TestClient absent, 1 live `GEMINI_API_KEY`), jabki Windows/Android native builds aur physical-device tests abhi Windows host par PENDING hain.
+- **Source verification vs native/device status:** Source tests PASS (367 ran, 366 passed, 1 env-dependent skip: live `GEMINI_API_KEY`, FastAPI/TestClient ke saare 69 tests execute hokar pass ho chuke hain), jabki Windows/Android native builds aur physical-device tests abhi Windows/Android host par PENDING hain.
 - **Gmail aur Google Calendar** owner directive ke mutabik intentionally excluded hain aur release gate ka hissa nahi hain.
 - Purani audit details ke liye dekhein: `COMPLETE_SOURCE_AUDIT.md`, `FEATURE_IMPLEMENTATION_MATRIX.md`, `SECURITY_AUDIT.md`, `FINAL_ACCEPTANCE_MATRIX.md`, aur `walkthrough.md`.

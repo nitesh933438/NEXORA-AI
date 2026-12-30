@@ -11,12 +11,12 @@
     "pyinstaller_spec_ast": "passed",
     "python_unittest": {
       "total": 367,
-      "passed": 297,
+      "passed": 366,
       "failed": 0,
       "errors": 0,
-      "skipped": 70,
+      "skipped": 1,
       "skip_breakdown": {
-        "fastapi_testclient_absent": 69,
+        "fastapi_testclient_absent": 0,
         "live_gemini_api_key_required": 1
       }
     },

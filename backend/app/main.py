@@ -6654,7 +6654,7 @@ class SyncRecordItem(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 class DomainSyncPushRequest(BaseModel):
-    records: list[SyncRecordItem] = Field(default_factory=list, max_length=200)
+    records: list[SyncRecordItem] = Field(default_factory=list, max_items=200)
 
 class OfflineQueueEnqueueRequest(BaseModel):
     domain: str = Field(..., min_length=1, max_length=40)
